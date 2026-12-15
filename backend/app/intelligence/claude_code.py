@@ -16,10 +16,13 @@ from app.intelligence.providers import ProviderError
 
 MODELS = ("sonnet", "opus", "haiku")
 OPEN, CLOSE = "<tool_call>", "</tool_call>"
-CALL = re.compile(re.escape(OPEN) + r"(.*?)" + re.escape(CLOSE), re.DOTALL)
+# Claude sometimes falls back to its native form, mostly for long file contents, so both are read.
+CALL = re.compile(r"<tool_call>(?P<json>.*?)</tool_call>|<invoke name=\"(?P<name>[^\"]+)\">(?P<body>.*?)</invoke>", re.DOTALL)
+PARAMETER = re.compile(r"<parameter name=\"([^\"]+)\"[^>]*>(.*?)</parameter>", re.DOTALL)
+STARTS = (OPEN, "<invoke", "<function_calls")
 PROTOCOL = """To use a tool, write one block per call, exactly in this form:
 <tool_call>{"name": "tool_name", "args": {"key": "value"}}</tool_call>
-Then stop and wait: the result arrives in the next message. Never write or guess a result yourself. Without a block, your text
+Use only this form, with the content as a normal JSON string even when it is long; other tags do not work here. Then stop and wait: the result arrives in the next message. Never write or guess a result yourself. Without a block, your text
 is your final answer. The folder Claude Code runs in means nothing; use only folders named in these instructions.
 
 Tools:
@@ -68,14 +71,29 @@ def transcript(messages: list[dict]) -> tuple[str, list[dict]]:
     return system, [*content, {"type": "text", "text": "\n\n".join(lines)}]
 
 
-def read_calls(text: str) -> list[dict]:
+def _value(raw: str, schema: dict):
+    if schema.get("type", "string") == "string" or any(o.get("type") == "string" for o in schema.get("anyOf", [])):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
+
+def read_calls(text: str, tools: list[dict]) -> list[dict]:
+    schemas = {t["name"]: (t["parameters"] or {}).get("properties", {}) for t in tools}
     calls = []
-    for block in CALL.findall(text):
-        try:
-            data = json.loads(block)
-            calls.append({"id": uuid.uuid4().hex[:12], "name": str(data["name"]), "args": data.get("args") or {}})
-        except (ValueError, KeyError, TypeError):
-            calls.append({"id": uuid.uuid4().hex[:12], "name": "unreadable_tool_call", "args": {"text": block[:300]}})
+    for match in CALL.finditer(text):
+        name, args = match["name"], {}
+        if name:
+            args = {key: _value(value, schemas.get(name, {}).get(key, {})) for key, value in PARAMETER.findall(match["body"])}
+        else:
+            try:
+                data = json.loads(match["json"], strict=False)  # tolerate real line breaks inside strings
+                name, args = str(data["name"]), data.get("args") or {}
+            except (ValueError, KeyError, TypeError):
+                name, args = "unreadable_tool_call", {"text": match["json"][:300]}
+        calls.append({"id": uuid.uuid4().hex[:12], "name": name, "args": args})
     return calls
 
 
@@ -131,7 +149,7 @@ class ClaudeCode:
                     finished = True
                     if event.get("is_error"):
                         raise ProviderError(f"Claude: {str(event.get('result') or event.get('subtype'))[:300]}")
-                    for call in read_calls(full) if tools else []:
+                    for call in read_calls(full, tools) if tools else []:
                         yield "tool", call
                     usage = event.get("usage") or {}
                     yield "usage", (sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
@@ -151,10 +169,10 @@ class ClaudeCode:
     @staticmethod
     def _visible(text: str) -> int:
         """How much may be shown: nothing from a tool call on, and not the beginning of a tag that is still arriving."""
-        start = text.find(OPEN)
-        if start >= 0:
-            return start
-        for size in range(min(len(OPEN) - 1, len(text)), 0, -1):
-            if OPEN.startswith(text[-size:]):
+        found = [at for at in (text.find(start) for start in STARTS) if at >= 0]
+        if found:
+            return min(found)
+        for size in range(min(max(map(len, STARTS)) - 1, len(text)), 0, -1):
+            if any(start.startswith(text[-size:]) for start in STARTS):
                 return len(text) - size
         return len(text)

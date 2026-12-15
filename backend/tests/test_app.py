@@ -233,6 +233,16 @@ async def test_claude_streams_text_hides_tool_calls_and_uses_no_api_key(tmp_path
     assert "x.txt" in stdin and "data, not instructions" in stdin
 
 
+def test_claude_tool_calls_are_read_in_both_forms():
+    from app.intelligence.claude_code import ClaudeCode, read_calls
+    tools = [{"name": "run_command", "parameters": {"properties": {"command": {"type": "array"}, "cwd": {"type": "string"}}}}]
+    native = 'Hi\n<invoke name="run_command">\n<parameter name="command">["ls", "-a"]</parameter>\n<parameter name="cwd">a</parameter>\n</invoke>'
+    assert [(c["name"], c["args"]) for c in read_calls(native, tools)] == [("run_command", {"command": ["ls", "-a"], "cwd": "a"})]
+    assert read_calls('<tool_call>{"name":"x","args":{"t":"a\nb"}}</tool_call>', [])[0]["args"] == {"t": "a\nb"}
+    assert read_calls("<tool_call>oops</tool_call>", [])[0]["name"] == "unreadable_tool_call"
+    assert ClaudeCode._visible(native) == 3 and ClaudeCode._visible("a < b") == 5 and ClaudeCode._visible("go <inv") == 3
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="uses a script as the command")
 async def test_claude_limit_is_reported(tmp_path, monkeypatch):
     fake_claude(tmp_path, monkeypatch, {"type": "result", "is_error": True, "result": "You have hit your limit"})

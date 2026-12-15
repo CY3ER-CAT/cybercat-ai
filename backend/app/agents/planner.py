@@ -77,12 +77,14 @@ async def make_plan(text: str, history: list[dict], role: str, pinned: str | Non
 
 MAKERS = {"software", "devops", "data", "productivity"}
 _MAKES = re.compile(r"\b(create|build|write|make|generate|implement|add|develop|code|fix|edit|refactor|save)\b", re.IGNORECASE)
+# A check that finds nothing to fix rightly changes nothing.
+_CHECKS = re.compile(r"\b(check|validat\w+|verif\w+|review|test|inspect|confirm)\b", re.IGNORECASE)
 CHANGING = {"write_file", "edit_file", "move_file", "run_command"}
 
 
 def nothing_saved(step: dict, task_id: str | None) -> bool:
     """Small models sometimes describe a file instead of writing it. Trust the tool log, not the claim."""
-    if step["agent"] not in MAKERS or not _MAKES.search(step["title"]):
+    if step["agent"] not in MAKERS or not _MAKES.search(step["title"]) or _CHECKS.search(step["title"]):
         return False
     with db() as s:
         used = set(s.scalars(select(ToolExecution.tool).where(ToolExecution.task_id == task_id, ToolExecution.status == "ok")))
