@@ -54,3 +54,11 @@ Choices:
 - Home shows only the cat and microphone. Typing, replies and history are under Chat.
 
 - STOP is now a full sleep (tools, chat, microphone off, model unloaded). Every launch starts asleep; the greeting moved to the first Resume.
+
+## 2026-12-15: wake by voice, plans, skills
+- Asleep, the microphone button listens only for a wake-up call such as "wake up bro". Everything else it hears is dropped.
+- Bigger jobs are planned in up to 5 steps and run one by one with the right agent. A blocked step is retried once; two blocked
+  steps end the plan. A step that claims to have written something is checked against the tool log, because the local model
+  sometimes described a file without saving it.
+- Skill guides are read from `~/.claude/skills`, `~/.agents/skills`, OpenJarvis (TOML recipes) and `~/.openjarvis/skills`.
+  Guides that need image generation, video or other missing tools are left out. Skills never add permissions.

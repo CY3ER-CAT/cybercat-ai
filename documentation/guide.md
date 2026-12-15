@@ -13,6 +13,14 @@ The cat switches by itself: STOP means Normal mode and sleep, Resume means Hacke
 aloud. It always opens asleep. Asleep, the microphone, chat and tools are off and the AI model is unloaded. You can also type or say
 "hacker mode", "monster mode" or "normal mode". Modes change only how the cat looks.
 
+## Waking it
+Press Resume, or press the microphone under the sleeping cat and say "wake up bro" or "awake me bro". Say "go to sleep" to stop.
+Under Voice you can let it always listen for the wake-up call while asleep.
+
+## Bigger jobs and skills
+Ask for a whole job, for example "build a website for my shop and then check it". The plan appears in Chat with live progress.
+Settings > Skills shows the guides it can use and lets you add folders.
+
 ## Voice
 Open Voice. "Start talking" holds a conversation; "Wait for Hey Cyber Cat" listens for the wake phrase. The first
 use downloads a 480 MB speech model. The natural

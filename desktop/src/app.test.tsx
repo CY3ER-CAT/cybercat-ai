@@ -10,7 +10,7 @@ import { coreState, mouthNow, sound, useStore } from './store'
 
 const first = useStore.getState()
 const system = { cpu: 5, memory: 50, storage: 40, storage_free: 2e11, stopped: false, running: 0, remote: { running: false }, service: { start_at_login: false }, voice: first.voice }
-const replies: Record<string, any> = { system, settings: { onboarded: true }, remote: { running: false, addresses: [] }, voice: { microphones: [], voices: [] }, 'security/audit': { integrity: { ok: true }, entries: [] }, 'computer/permissions': {} }
+const replies: Record<string, any> = { system, settings: { onboarded: true }, 'skills?q=': { total: 0, folders: [], skills: [] }, remote: { running: false, addresses: [] }, voice: { microphones: [], voices: [] }, 'security/audit': { integrity: { ok: true }, entries: [] }, 'computer/permissions': {} }
 const approval = { id: 'a1', tool: 'trash', level: 5, action: 'Move /x to the Trash', reason: 'clean up', target: '/x', files: ['/x'], commands: [], preview: '', expected: '', origin: 'local' }
 
 beforeEach(() => {
@@ -35,7 +35,7 @@ test('every place and tab opens, and Escape returns home', async () => {
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
   }
-  expect(pages).toBe(14)
+  expect(pages).toBe(15)
 })
 
 test('first run shows setup until it is dismissed', async () => {
@@ -80,15 +80,26 @@ test('home shows no chat until Chat is opened, even during a conversation', asyn
   expect(screen.getByLabelText('Message')).toBeTruthy()
 })
 
-test('asleep, only Resume works; pressing it wakes the cat', async () => {
+test('asleep, the microphone listens for the wake-up call instead of waking', async () => {
   replies.system = { ...system, stopped: true }
   render(<App />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Wake CY3ER CAT' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Listen for the wake-up call' }))
+  expect(api).toHaveBeenCalledWith('voice', 'POST', { mode: 'asleep' })
+  expect(api).not.toHaveBeenCalledWith('system/resume', 'POST')
+  await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
   expect(api).toHaveBeenCalledWith('system/resume', 'POST')
-  expect(screen.queryByRole('button', { name: 'Talk to CY3ER CAT' })).toBeNull()
   useStore.setState({ page: 'chats' })
   expect((await screen.findByLabelText('Message') as HTMLTextAreaElement).disabled).toBe(true)
   replies.system = system
+})
+
+test('a plan shows its steps and skills while it runs', async () => {
+  useStore.setState({ page: 'chats', busy: true })
+  render(<App />)
+  useStore.getState().handle({ type: 'plan', steps: [{ title: 'Write page', agent: 'software', skill: 'design-taste', status: 'done' }, { title: 'Test page', agent: 'software', skill: null, status: 'running' }] })
+  expect(await screen.findByText('Write page')).toBeTruthy()
+  expect(screen.getByText('Done, using design-taste')).toBeTruthy()
+  expect(screen.getByText('Working')).toBeTruthy()
 })
 
 test('mouth plays its shapes in time and rests closed', () => {

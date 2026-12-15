@@ -74,3 +74,8 @@ def validate_project_root(raw: str) -> Path:
     if _inside(path, home / "Library") or is_secret(path) or _inside(data_dir(), path) or _inside(path, data_dir()):
         raise PathDenied("That folder is protected")
     return path
+
+
+def inside_home(raw: str) -> bool:
+    path, home = Path(raw).expanduser().resolve(), Path.home().resolve()
+    return path.is_dir() and path != home and home in path.parents and not is_secret(path)

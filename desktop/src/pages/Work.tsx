@@ -185,3 +185,33 @@ export function History() {
     </>
   )
 }
+
+export function Skills() {
+  const { attempt, go, send, stopped } = useStore()
+  const [query, setQuery] = useState('')
+  const [folder, setFolder] = useState('')
+  const { data, state, reload } = useData<any>(`skills?q=${encodeURIComponent(query)}`, { total: 0, folders: [], skills: [] })
+  const setFolders = (skill_folders: string[]) => attempt(async () => { await api('settings', 'PATCH', { skill_folders }); await reload() })
+  return (
+    <>
+      <Panel title={`Skills (${data.total})`}>
+        <p className="dim mb-3">Guides I can follow for specialist work. I pick the right one myself. They give advice only: your approvals still apply.</p>
+        <input className="field mb-2 w-full" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search skills" aria-label="Search skills" />
+        {data.skills.map((s: any) => (
+          <div className="row" key={s.name}>
+            <div className="min-w-0"><strong>{s.name}</strong><p className="dim line-clamp-2 text-sm">{s.description}</p></div>
+            <Button disabled={stopped} onClick={() => { go('chats'); void send(`Read the skill "${s.name}" and tell me in a few sentences what you can do for me with it.`) }}>Ask</Button>
+          </div>
+        ))}
+        {!data.skills.length && <Empty state={state}>{query ? 'No skill matches that.' : 'No skills found. Add a folder that contains them.'}</Empty>}
+      </Panel>
+      <Panel title="Skill folders">
+        <p className="dim mb-3">Add only folders you trust. Skills can be folders with a SKILL.md file, or OpenJarvis recipes.</p>
+        {data.folders.map((f: string) => <div className="row" key={f}><span className="break-all">{f}</span><Button onClick={() => setFolders(data.folders.filter((x: string) => x !== f))}>Remove</Button></div>)}
+        <form className="mt-3 flex gap-2" onSubmit={async (e) => { e.preventDefault(); if (await setFolders([...data.folders, folder])) setFolder('') }}>
+          <input className="field flex-1" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="~/my-skills" aria-label="Skill folder" required /><Button type="submit">Add folder</Button>
+        </form>
+      </Panel>
+    </>
+  )
+}

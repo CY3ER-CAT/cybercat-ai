@@ -27,6 +27,7 @@ from app.remote.service import remote
 from app.research import web
 from app.security import scanner
 from app.security.gateway import Denied, gateway
+from app.skills import library as skills
 from app.voice.engine import engine
 
 log = logging.getLogger(__name__)
@@ -34,7 +35,7 @@ ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420
 
 
 def register_tools() -> None:
-    for module in (files, terminal, web, computer_tools, agent_tools, scanner):
+    for module in (files, terminal, web, computer_tools, agent_tools, scanner, skills):
         module.register()
 
 
@@ -75,6 +76,8 @@ async def lifespan(app: FastAPI):
     except ProviderError:
         log.warning("Ollama is not running; local models are unavailable until it starts")
     jobs = [asyncio.create_task(reminders())]
+    if gateway.stopped:
+        jobs.append(asyncio.create_task(power.listen_for_wake()))
     if parent := getattr(app.state, "parent", None):
         jobs.append(asyncio.create_task(watch_parent(parent, app.state.server)))
     yield

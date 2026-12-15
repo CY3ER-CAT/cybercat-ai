@@ -6,20 +6,20 @@ import { Button } from './components/ui'
 import { ChatHistory, ChatRoom } from './pages/Chat'
 import { Automation, Computer, Memory, Remote, Settings, Voice } from './pages/Control'
 import { Home } from './pages/Home'
-import { Agents, History, Projects, Research, Security, Studio } from './pages/Work'
+import { Agents, History, Projects, Research, Security, Skills, Studio } from './pages/Work'
 import { setCompact, toggleFullscreen } from './shell'
 import { coreState, type CoreState, useStore } from './store'
 
 const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene })))
 
-/** Six places, each with at most three tabs. */
+/** Six places, each with a few tabs. */
 const PLACES: Record<string, { title: string; tabs: [string, ComponentType<{ onOpen?: () => void }>][] }> = {
   chats: { title: 'Chat', tabs: [['Chat', ChatRoom], ['History', ChatHistory]] },
   build: { title: 'Build', tabs: [['Projects', Projects], ['Code', Studio], ['Research', Research]] },
   computer: { title: 'My computer', tabs: [['Control', Computer], ['Automation', Automation], ['Phone', Remote]] },
   voice: { title: 'Voice', tabs: [['Voice', Voice]] },
   memory: { title: 'Memory', tabs: [['What I know', Memory], ['What I did', History]] },
-  settings: { title: 'Settings', tabs: [['General', Settings], ['Agents', Agents], ['Security', Security]] },
+  settings: { title: 'Settings', tabs: [['General', Settings], ['Agents', Agents], ['Skills', Skills], ['Security', Security]] },
 }
 const LABEL: Record<CoreState, string> = {
   idle: 'Ready, Chief', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', working: 'Working',
@@ -79,6 +79,8 @@ export function App() {
     return () => removeEventListener('keydown', key)
   }, [go])
   const resize = (value: boolean) => attempt(async () => { await setCompact(value); useStore.setState({ compact: value, page: 'home' }) })
+  const step = s.plan.findIndex((x) => x.status === 'running')
+  const line = step >= 0 ? `Step ${step + 1} of ${s.plan.length}: ${s.plan[step].title}` : s.planning ? 'Making a plan' : state === 'working' && activity ? activity.action : stopped && voice.mode === 'asleep' ? 'Asleep, listening for "wake up bro"' : LABEL[state]
   const place = page in PLACES
   return (
     <div className="relative h-full overflow-hidden" data-motion={settings.motion ?? 'full'}>
@@ -86,7 +88,7 @@ export function App() {
 
       {place ? <Place key={page} id={page} /> : (
         <div className="absolute inset-0 flex flex-col pt-14">
-          <p role="status" className="mx-auto max-w-[90%] truncate rounded-lg bg-[#04101bcc] px-4 py-1 text-base text-sky-200">{state === 'working' && activity ? activity.action : LABEL[state]}</p>
+          <p role="status" className="mx-auto max-w-[90%] truncate rounded-lg bg-[#04101bcc] px-4 py-1 text-base text-sky-200">{line}</p>
           <main className="min-h-0 flex-1"><Home /></main>
         </div>
       )}

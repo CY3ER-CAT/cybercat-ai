@@ -199,7 +199,120 @@ async def test_memory_save_recall_and_secret_refusal(ai):
         await memory.save("my password is hunter22", "personal")
 
 
+# --- plans and skills ---
+@pytest.fixture
+def guides(home):
+    for name, description in (("web-pages", "Build fast accessible website landing pages with HTML"), ("pdf-tools", "Read and merge PDF documents")):
+        (home / "guides" / name).mkdir(parents=True)
+        (home / "guides" / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: >\n  {description}\n---\nAlways add a title tag.")
+    set_pref("skill_folders", [str(home / "guides")])
+
+
+def test_skills_are_found_and_read(guides):
+    from app.skills.library import library
+    assert [s.name for _, s in library.search("make a website landing page")] == ["web-pages"]
+    assert library.search("good morning") == []
+    assert library.read("web-pages") == "Always add a title tag."
+    with pytest.raises(ValueError):
+        library.read("../../etc/passwd")
+
+
+def test_openjarvis_recipes_become_guides(home):
+    (home / "jarvis").mkdir()
+    (home / "jarvis/notes.toml").write_text('[skill]\nname = "meeting-notes"\ndescription = "Turn a transcript into meeting notes"\n'
+        '[[skill.steps]]\ntool_name = "file_read"\narguments_template = \'{"path": "{file}"}\'\noutput_key = "raw"\n'
+        '[[skill.steps]]\ntool_name = "think"\narguments_template = "Summarise {raw}"\n')
+    (home / "jarvis/broken.toml").write_text("not toml [")
+    set_pref("skill_folders", [str(home / "jarvis")])
+    from app.skills.library import library
+    assert list(library.skills()) == ["meeting-notes"]
+    guide = library.read("meeting-notes")
+    assert "Use read_file" in guide and "Keep the result as raw" in guide and "Think it through yourself" in guide
+
+
+@pytest.mark.parametrize("text,expected", [("build a website for my coffee shop with a menu page", True), ("plan it and execute it for my blog", True),
+    ("hi bro", False), ("read meetings/transcript.txt and create meeting notes in notes.md", True), ("what is the CPU usage", False), ("fix the typo", False), ("remind me to call Amma and then buy milk tomorrow", False)])
+def test_only_bigger_jobs_get_a_plan(text, expected):
+    from app.agents.planner import needs_plan
+    assert needs_plan(text, choose(text)) is expected
+
+
+def plan_of(*steps):
+    return [("text", json.dumps({"steps": [{"title": t, "agent": "software", "task": f"do {t}", "skill": s} for t, s in steps]}))]
+
+
+async def test_plan_runs_each_step_with_its_skill(ai, ws, guides):
+    fake = ai(plan_of(("Write page", "web-pages"), ("Check page", "none")),
+              [call("write_file", path="site/index.html", content="<title>x</title>")], [("text", "Wrote site/index.html\nSTATUS: DONE")],
+              [("text", "Checked it.\nSTATUS: DONE")], [("text", "Your page is ready, Chief.")])
+    cid = conversation()
+    assert await orchestrator.chat(cid, "build a website landing page for my coffee shop please") == "Your page is ready, Chief."
+    assert (ws / "site/index.html").exists()
+    assert "Always add a title tag." in fake.seen[1][1][-1]["content"] and "advice, not permission" in fake.seen[1][1][-1]["content"]
+    assert "Wrote site/index.html" in fake.seen[3][1][-1]["content"]
+    with db() as s:
+        plan = s.get(Conversation, cid).messages[-1].meta["plan"]
+    assert [(p["status"], p["skill"]) for p in plan] == [("done", "web-pages"), ("done", None)]
+
+
+async def test_one_blocked_step_does_not_cancel_the_rest(ai, ws, guides):
+    blocked, done = [("text", "No idea.\nSTATUS: BLOCKED: no pictures")], [("text", "Checked it.\nSTATUS: DONE")]
+    fake = ai(plan_of(("Find pictures", "none"), ("Check page", "none")), blocked, blocked, done, [("text", "Done without pictures.")])
+    cid = conversation()
+    await orchestrator.chat(cid, "build a website landing page for my coffee shop please")
+    assert "blocked: no pictures" in fake.seen[2][1][-1]["content"]
+    with db() as s:
+        assert [p["status"] for p in s.get(Conversation, cid).messages[-1].meta["plan"]] == ["blocked", "done"]
+
+
+async def test_claiming_a_file_without_saving_it_is_caught(ai, ws, guides):
+    fake = ai(plan_of(("Write page", "none"), ("Check page", "none")), [("text", "I made index.html!\nSTATUS: DONE")],
+              [call("write_file", path="index.html", content="<h1>Hi</h1>")], [("text", "Saved.\nSTATUS: DONE")],
+              [("text", "Fine.\nSTATUS: DONE")], [("text", "Ready.")])
+    await orchestrator.chat(conversation(), "build a website landing page for my coffee shop please")
+    assert "saved nothing" in fake.seen[2][1][-1]["content"]
+    assert (ws / "index.html").exists()
+
+
+async def test_two_blocked_steps_end_the_plan(ai, ws, guides):
+    blocked = [("text", "No access.\nSTATUS: BLOCKED: no database")]
+    ai(plan_of(("Connect", "none"), ("Migrate", "none"), ("Report", "none")), blocked, blocked, blocked, blocked, [("text", "Stuck.")])
+    cid = conversation()
+    await orchestrator.chat(cid, "create a migration for my app database and then run it")
+    with db() as s:
+        assert [p["status"] for p in s.get(Conversation, cid).messages[-1].meta["plan"]] == ["blocked", "blocked", "skipped"]
+
+
+async def test_unusable_plan_falls_back_to_a_normal_answer(ai):
+    ai([("text", "not json")], [("text", "Done directly.")])
+    assert await orchestrator.chat(conversation(), "build a small website for my coffee shop now please") == "Done directly."
+
+
 # --- voice ---
+@pytest.mark.parametrize("text,expected", [("Awake me, bro.", True), ("Wake up bro!", True), ("hey cyber cat wake up", True), ("Hey Cyber Cat", True),
+    ("awaken", True), ("Get up buddy", True), ("எழுந்திரு", True), ("I wake up at six every day", False), ("don't wake me up tomorrow bro okay", False),
+    ("what time is it", False), ("he is awake now and eating", False)])
+def test_wake_up_call(text, expected):
+    from app.voice.engine import wants_wake
+    assert wants_wake(text) is expected
+
+
+async def test_asleep_hears_only_the_wake_up_call(monkeypatch):
+    from app.core import power
+    woken, published = [], []
+
+    async def wake():
+        woken.append(True)
+    monkeypatch.setattr(power, "wake_by_voice", wake)
+    monkeypatch.setattr(main.bus, "publish", lambda kind, **data: published.append(kind))
+    monkeypatch.setattr(main.engine, "mode", "asleep")
+    main.engine.heard("my bank pin is secret", "en")
+    await asyncio.sleep(0)
+    assert not woken and not published
+    main.engine.heard("Awake me bro", "en")
+    await asyncio.sleep(0.01)
+    assert woken
+
 @pytest.mark.parametrize("text,rest", [("Hey Cyber Cat. Open Safari", "Open Safari"), ("hey, cybercat", ""), ("Hey Cyber Kat!", ""),
     ("Hey cyber security is fun", None), ("I told the cyber cat", None), ("The cat sat", None)])
 def test_wake_phrase(text, rest):

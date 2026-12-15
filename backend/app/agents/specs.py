@@ -5,6 +5,7 @@ READ = ["list_files", "read_file", "search_files"]
 EDIT = [*READ, "write_file", "edit_file", "make_folder", "move_file", "trash", "run_command"]
 WEB = ["web_search", "read_page", "save_research"]
 MEMORY = ["remember", "recall"]
+SKILLS = ["find_skills", "use_skill"]
 TASKS = ["list_projects", "list_tasks", "add_task", "update_task"]
 DESKTOP = ["system_status", "list_processes", "list_windows", "open_app", "quit_app", "read_window", "read_screen",
            "click", "drag", "scroll", "type_text", "hotkey"]
@@ -22,16 +23,18 @@ class Agent:
 
 
 AGENTS = {a.id: a for a in [
-    Agent("software", "Software Engineering", "coding", (*EDIT, *WEB, "recall", "list_projects"), 5,
+    Agent("software", "Software Engineering", "coding", (*SKILLS, *EDIT, *WEB, "recall", "list_projects"), 5,
           "Build, edit, test and debug software. Inspect before editing. Make small edits, then run the tests or the "
-          "program and read the output. If something fails, fix it and run again. Report what you ran and its result.",
+          "program and read the output. If something fails, fix it and run again. Check "
+          "HTML and CSS by reading the file yourself for unclosed tags, broken links and missing parts, never with online "
+          "validators. Report what you ran and its result.",
           r"\b(code|build|debug|bug|fix|refactor|django|react|python|fastapi|node|website|app(?:lication)?\b.*\b(?:create|make)|"
           r"(?:create|make)\b.*\b(?:app|site|script|project|api|program)|run the tests|check my project)\b"),
-    Agent("security", "Cybersecurity", "coding", (*READ, "security_scan", *WEB), 3,
+    Agent("security", "Cybersecurity", "coding", (*SKILLS, *READ, "security_scan", *WEB), 3,
           "Give defensive security help: code review, dependency risk, log analysis, hardening, and CTF or lab work Chief "
           "is authorised to do. Do not attack or scan systems. Separate confirmed findings from possible ones.",
           r"\b(vulnerab\w*|security|owasp|cve|exploit|ctf|pentest|malware|phishing|secure)\b"),
-    Agent("research", "Research", "research", (*WEB, *READ, "recall"), 4,
+    Agent("research", "Research", "research", (*SKILLS, *WEB, *READ, "recall"), 4,
           "Research with web_search, then read the best pages before answering. Cite the URL for each claim. Label "
           "anything you did not confirm in a source as your own inference.",
           r"\b(research|look up|search (?:for|the web)|latest|news|documentation|paper|compare)\b"),
@@ -44,17 +47,17 @@ AGENTS = {a.id: a for a in [
           r"director(?:y|ies)|delete|rename|move|organi[sz]e)\b"),
     Agent("companion", "Voice Companion", "voice", ("system_status", "open_app", *TASKS, *MEMORY, "web_search", "delegate"), 5,
           "Have a natural conversation. Hand multi-step specialist work to another agent with delegate."),
-    Agent("data", "Data Science / ML", "coding", (*EDIT, *WEB), 5,
+    Agent("data", "Data Science / ML", "coding", (*SKILLS, *EDIT, *WEB), 5,
           "Analyse data and run ML experiments in Python. Compute numbers by running code, never by guessing.",
           r"\b(dataset|csv|machine learning|train(?:ing)? a? ?model|pandas|regression|classif\w+|plot)\b"),
-    Agent("devops", "DevOps", "coding", (*EDIT, *WEB), 5,
+    Agent("devops", "DevOps", "coding", (*SKILLS, *EDIT, *WEB), 5,
           "Handle builds, Docker, CI/CD and release preparation. Publishing always needs Chief's approval.",
           r"\b(docker\w*|ci/?cd|deploy\w*|pipeline|github actions|kubernetes|release)\b"),
     Agent("finance", "Financial Analysis", "reasoning", (*WEB, *READ), 2,
           "Provide financial data analysis and research. You cannot place trades or move money. State your data's date and "
           "source, and the uncertainty.", r"\b(stocks?|shares?|invest\w*|portfolio|nifty|sensex|crypto|market cap)\b"),
-    Agent("productivity", "Personal Productivity", "fast", (*TASKS, *MEMORY, "open_app"), 3,
-          "Organise tasks, notes and reminders.", r"\b(remind|reminder|to-?do|tasks?|schedule|note down|remember)\b"),
+    Agent("productivity", "Personal Productivity", "fast", (*TASKS, *MEMORY, *SKILLS, *READ, "write_file", "make_folder", "open_app"), 3,
+          "Organise tasks, notes, documents and reminders. Read and save files with your file tools, not by opening apps.", r"\b(remind|reminder|to-?do|tasks?|schedule|note down|remember)\b"),
 ]}
 
 

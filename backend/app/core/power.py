@@ -37,15 +37,32 @@ async def sleep(actor: str = "local") -> None:
     modes.activate("normal", speak=False)
     if actor == "local":
         engine.speaker.say("Normal mode activated, Chief. Going to sleep.")
+    await listen_for_wake()
     task = asyncio.create_task(unload_models())
     _jobs.add(task)
     task.add_done_callback(_jobs.discard)
 
 
-def wake() -> None:
+async def listen_for_wake() -> None:
+    """Optional: keep the microphone on while asleep, hearing only the wake-up call."""
+    if get_pref("wake_by_voice", False):
+        await engine.start("asleep")
+
+
+async def wake_by_voice() -> None:
+    if gateway.stopped:
+        await engine.start("conversation")  # Chief called out loud, so keep listening for what comes next
+        wake(hello="I'm awake! ")
+
+
+def wake(hello: str = "") -> None:
     global _greeted
     gateway.resume()
-    message = modes.activate("hacker", speak=False)
+    if engine.mode == "asleep":  # woken by the button: that microphone was only for the wake-up call
+        task = asyncio.create_task(engine.stop())
+        _jobs.add(task)
+        task.add_done_callback(_jobs.discard)
+    message = hello + modes.activate("hacker", speak=False)
     if not _greeted and get_pref("greeting", True):
         message += " " + greeting.compose()
     _greeted = True

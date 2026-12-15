@@ -7,11 +7,13 @@ export type Approval = {
   files: string[]; commands: string[]; preview: string; expected: string; origin: string
 }
 export type CoreState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'working' | 'approval' | 'error' | 'offline'
+export type PlanStep = { title: string; agent: string; skill: string | null; status: 'waiting' | 'running' | 'done' | 'blocked' | 'skipped' }
 type Activity = { tool: string; action: string; status: string }
 
 type State = {
   online: boolean; stopped: boolean; page: string; compact: boolean
   conversation: string | null; messages: Message[]; stream: string; busy: boolean
+  plan: PlanStep[]; planning: boolean
   activity: Activity | null; approvals: Approval[]; model: { name: string; local: boolean } | null
   voice: { mode: string; muted: boolean; speaking: boolean; microphone_active: boolean }
   settings: Record<string, any>; system: any; toast: { text: string; error: boolean } | null; tick: number
@@ -46,6 +48,7 @@ let toastTimer = 0
 export const useStore = create<State>((set, get) => ({
   online: false, stopped: false, page: 'home', compact: false,
   conversation: null, messages: [], stream: '', busy: false,
+  plan: [], planning: false,
   activity: null, approvals: [], model: null,
   voice: { mode: 'off', muted: false, speaking: false, microphone_active: false },
   settings: {}, system: null, toast: null, tick: 0,
@@ -115,7 +118,11 @@ export const useStore = create<State>((set, get) => ({
         set({ messages: [...state.messages, message], stream: message.role === 'assistant' ? '' : state.stream })
         break
       }
+      case 'plan':
+        set({ plan: event.steps, planning: !!event.making })
+        break
       case 'idle':
+        set({ plan: [], planning: false })
         if (mine) set({ busy: false, stream: '', activity: null })
         break
       case 'model':

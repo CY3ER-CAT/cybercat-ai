@@ -84,6 +84,12 @@
   .setup .panel { background: #081522f2; }
   .suggest { pointer-events: auto; padding: 9px 15px; border-radius: 12px; border: 1px solid #2b5f84; background: #0a1c2cd9; cursor: pointer; }
   .suggest:hover { background: #134062; }
+  .plan li { display: flex; gap: 11px; padding: 6px 0; }
+  .plan-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1px solid #2f6288; font-size: 13px; color: #8fb6cf; }
+  .plan li[data-status='running'] .plan-mark { border-color: #27e0ff; color: #27e0ff; }
+  .plan li[data-status='done'] .plan-mark { background: #0d6b52; border-color: #19d39d; color: #fff; }
+  .plan li[data-status='blocked'] .plan-mark { background: #6e4a10; border-color: #ffb020; color: #fff; }
+  .plan li[data-status='waiting'], .plan li[data-status='skipped'] { color: #8fa9bd; }
   .bubble { align-self: flex-start; max-width: 92%; padding: 12px 16px; border-radius: 14px; background: #071421e0; border: 1px solid #1c4261; }
   .transcript { mask-image: linear-gradient(transparent, #000 24px, #000 calc(100% - 12px), transparent); pointer-events: auto; }
   .drawer { background: #06101beb; border-left: 1px solid #2b6288; box-shadow: -30px 0 70px #000b; transform-origin: right; animation: swing 0.38s cubic-bezier(0.2, 0.8, 0.3, 1); }

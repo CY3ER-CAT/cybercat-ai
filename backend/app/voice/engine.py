@@ -30,6 +30,19 @@ STOP_WORDS = re.compile(r"^\W*(?:stop|quiet|shut up|enough|நிறுத்த
 SENTENCE = re.compile(r"(.+?[.!?।\n]+)(?=\s|$)", re.DOTALL)
 
 
+_NAME = r"(?:(?:hey|hi|ok|okay|yo|come on)\W+)?(?:(?:cyber|siber|cyba)\W*(?:cat|kat)\W+)?"
+_TAIL = r"(?:\W+(?:bro+|bruh|brother|buddy|man|dude|chief|please|now|cat|cyber ?cat|da|machi))*\W*$"
+WAKE_UP = re.compile(rf"^\W*{_NAME}(?:a?wake(?:n)?(?: me| you)?(?: up)?|(?:i'?m )?awake|get up|rise and shine|resume|hacker mode|"
+                     rf"எழுந்திரு|எழு|முழிச்சுக்கோ){_TAIL}", re.IGNORECASE)
+GO_SLEEP = re.compile(rf"^\W*{_NAME}(?:go to sleep|go back to sleep|sleep(?: now)?|good ?night|turn (?:yourself )?off|shut ?down|"
+                      rf"normal mode|தூங்கு){_TAIL}", re.IGNORECASE)
+
+
+def wants_wake(text: str) -> bool:
+    """A short call to wake up, such as "awake me bro". Ordinary talk that mentions waking is ignored."""
+    return strip_wake(text) == "" or bool(WAKE_UP.match(text))
+
+
 def strip_wake(text: str) -> str | None:
     """Text after the wake phrase, or None when the phrase is absent."""
     match = WAKE.match(text)
@@ -65,7 +78,7 @@ class Recognizer:
                 language = "ta" if odds.get("ta", 0) > odds.get("en", 0) else "en"
             segments, _ = self._model.transcribe(audio, language=language, vad_filter=True, beam_size=3,
                                                  condition_on_previous_text=False,
-                                                 initial_prompt="Hey Cyber Cat." if language == "en" else None)
+                                                 initial_prompt="Hey Cyber Cat. Wake up bro." if language == "en" else None)
             text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
         return text.strip(), language
 
@@ -237,15 +250,21 @@ class Segmenter:
         return audio if len(audio) > RATE * 0.5 else None
 
 
+def power():
+    from app.core import power as module  # imported late: it depends on this module
+    return module
+
+
 class VoiceEngine:
     def __init__(self) -> None:
         self.recognizer, self.speaker = Recognizer(), Speaker()
-        self.mode = "off"  # off | wake | conversation
+        self.mode = "off"  # off | wake | conversation | asleep (hears only the wake-up call)
         self.muted = False
         self.conversation_id: str | None = None
         self._task: asyncio.Task | None = None
         self._reply: asyncio.Task | None = None
         self._open_until = 0.0
+        self._jobs: set[asyncio.Task] = set()
 
     def status(self) -> dict:
         return {"mode": self.mode, "muted": self.muted, "microphone_active": self.mode != "off" and not self.muted,
@@ -328,6 +347,10 @@ class VoiceEngine:
                 stream.close()
 
     def heard(self, text: str, language: str) -> None:
+        if self.mode == "asleep":
+            if wants_wake(text):
+                self._later(power().wake_by_voice())
+            return  # anything else said near a sleeping cat is dropped, unseen
         command = strip_wake(text)
         addressed = command is not None or self.mode == "conversation" or time.monotonic() < self._open_until
         if not addressed:
@@ -336,6 +359,9 @@ class VoiceEngine:
         self.interrupt()
         if STOP_WORDS.match(command):
             return
+        if GO_SLEEP.match(command):
+            self._later(power().sleep())
+            return
         self._open_until = time.monotonic() + 25
         if not command:
             self.speaker.say("சொல்லுங்க Chief, நான் இங்க இருக்கேன்." if language == "ta"
@@ -343,6 +369,11 @@ class VoiceEngine:
             return
         bus.publish("heard", text=command, language=language)
         self._reply = asyncio.create_task(self._respond(command))
+
+    def _later(self, job) -> None:
+        task = asyncio.create_task(job)
+        self._jobs.add(task)
+        task.add_done_callback(self._jobs.discard)
 
     async def _respond(self, text: str) -> None:
         from app.agents.orchestrator import chat

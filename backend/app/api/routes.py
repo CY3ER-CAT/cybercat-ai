@@ -23,6 +23,7 @@ from app.memory import service as memory
 from app.remote.service import addresses, approve_device, pairing, remote, revoke_device
 from app.security import audit, paths, secrets
 from app.security.gateway import Context, Denied, gateway
+from app.skills.library import folders, library
 from app.voice.engine import engine, microphones, system_voices
 
 api = APIRouter(prefix="/api/v1")
@@ -41,6 +42,8 @@ SETTINGS: dict[str, Any] = {
     "tts_engine": lambda v: v in {"system", "openai"}, "openai_voice": lambda v: isinstance(v, str) and v.isalnum(),
     "microphone": lambda v: v is None or isinstance(v, int),
     "mode": lambda v: v in modes.MODES, "greeting": lambda v: isinstance(v, bool),
+    "wake_by_voice": lambda v: isinstance(v, bool),
+    "skill_folders": lambda v: isinstance(v, list) and len(v) <= 10 and all(isinstance(f, str) and paths.inside_home(f) for f in v),
     "motion": lambda v: v in {"full", "reduced", "low"},
 }
 
@@ -412,7 +415,7 @@ async def run_tool(body: ToolBody):
 
 # --- voice ---
 class VoiceBody(BaseModel):
-    mode: Literal["off", "wake", "conversation"]
+    mode: Literal["off", "wake", "conversation", "asleep"]
     conversation_id: str | None = None
 
 
@@ -433,6 +436,10 @@ async def voice_status():
 async def voice_mode(body: VoiceBody):
     if body.mode == "off":
         await engine.stop()
+    elif body.mode == "asleep":
+        if not gateway.stopped:
+            raise HTTPException(409, "I'm already awake, Chief")
+        await engine.start("asleep")
     else:
         awake()
         await engine.start(body.mode, body.conversation_id)
@@ -531,6 +538,13 @@ def audit_log():
     with db() as s:
         return {"integrity": audit.verify(), "entries": [a.as_dict("prev_hash") for a in s.scalars(
             select(m.AuditLog).order_by(m.AuditLog.seq.desc()).limit(200))]}
+
+
+@api.get("/skills")
+def skills(q: str = ""):
+    found = [s for _, s in library.search(q, 30)] if q.strip() else list(library.skills().values())[:30]
+    return {"total": len(library.skills()), "folders": [str(f) for f in folders()],
+            "skills": [{"name": s.name, "description": s.description} for s in found]}
 
 
 # --- system and settings ---
