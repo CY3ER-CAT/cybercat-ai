@@ -224,7 +224,7 @@ export function Settings() {
         {!usage.data.length && <Empty state={usage.state}>No model use yet.</Empty>}
       </Panel>
       <Panel title="Appearance and data">
-        <label>Motion<select className="select ml-3" value={settings.motion ?? 'reduced'} onChange={(e) => save({ motion: e.target.value })}><option value="reduced">Still 3D</option><option value="full">Moving 3D</option><option value="low">Low resource</option></select></label>
+        <label>Motion<select className="select ml-3" value={settings.motion ?? 'full'} onChange={(e) => save({ motion: e.target.value })}><option value="reduced">Still 3D</option><option value="full">Moving 3D</option><option value="low">Low resource</option></select></label>
         <div className="mt-4"><Button onClick={() => attempt(async () => { const { path } = await api('system/backup', 'POST'); useStore.getState().notify(`Backup saved to ${path}`) })}>Back up database</Button></div>
       </Panel>
     </>

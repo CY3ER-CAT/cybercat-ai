@@ -36,3 +36,5 @@ Choices:
   stopped and offline recolour it now.
 - Connection drops under 4 seconds are no longer shown, and a reconnect no longer clears the open conversation.
 - Repository renamed to `cybercat-ai`. The app itself is still called CY3ER CAT.
+
+- Gentle movement is the default again: the head, eyes, mouth and rings move while colour and brightness stay steady.

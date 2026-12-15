@@ -6,7 +6,7 @@ Type or press the microphone on the main screen. The six cards open everything e
 Chats | Build: projects, code, research | My computer: control, automation, phone | Voice | Memory: facts, history |
 Settings: models, agents, security
 
-If the 3D is too heavy, choose Reduced motion or Low resource in Settings.
+If the 3D is too heavy, choose Still 3D or Low resource in Settings.
 
 ## Voice
 Open Voice. "Start talking" holds a conversation; "Wait for Hey Cyber Cat" listens for the wake phrase. The first
