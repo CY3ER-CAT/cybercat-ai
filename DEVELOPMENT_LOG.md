@@ -23,3 +23,10 @@ Choices:
 - The mouth follows the real loudness of the spoken audio.
 - Rendering drops to 30 fps while the AI is working, because both share the GPU, and pauses when the window is hidden.
 - Shader materials are created directly: React Three Fiber copies a `uniforms` prop, which left the cat black.
+
+## 2026-12-15: natural voices, steady picture
+- Speech now uses Kokoro (English) and the Piper `ta_IN-google-medium` voice (Tamil, CC BY-SA 4.0), both on this computer.
+- Flashing came from multiplying the animation clock by microphone loudness. Speed is now accumulated instead.
+- Microphone level no longer passes through interface state, which had been redrawing the page about 10 times a second.
+- A second copy of the backend now exits before touching the shared database.
+- `phonemizer` and `espeak-ng` are GPL-3.0, which matters when choosing this project's licence.

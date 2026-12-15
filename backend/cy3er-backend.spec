@@ -2,7 +2,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("app/database/migrations", "app/database/migrations"), ("app/remote/remote.html", "app/remote")]
 binaries, hidden = [], collect_submodules("app") + collect_submodules("uvicorn") + collect_submodules("keyring.backends") + ["logging.config"]
-for package in ("faster_whisper", "ctranslate2", "onnxruntime", "sounddevice", "_sounddevice_data", "av"):
+for package in ("faster_whisper", "ctranslate2", "onnxruntime", "kokoro_onnx", "phonemizer", "espeakng_loader", "language_tags", "segments", "csvw", "sounddevice", "_sounddevice_data", "av"):
     try:
         d, b, h = collect_all(package)
         datas, binaries, hidden = datas + d, binaries + b, hidden + h

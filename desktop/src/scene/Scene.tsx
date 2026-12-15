@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing'
 import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { type CoreState, coreState, useStore } from '../store'
+import { type CoreState, coreState, sound, useStore } from '../store'
 import { catHead } from './catGeometry'
 import * as glsl from './shaders'
 
@@ -21,7 +21,7 @@ export const LOOK: Record<CoreState, { color: string; energy: number; spin: numb
 const pointer = { x: 0, y: 0 }
 const damp = THREE.MathUtils.damp
 
-type Uniforms = Record<'uTime' | 'uMouth' | 'uEars' | 'uEnergy' | 'uPower' | 'uOpen' | 'uPupil', { value: number }> & { uColor: { value: THREE.Color }; uLook: { value: THREE.Vector2 } }
+type Uniforms = Record<'uTime' | 'uFlow' | 'uMouth' | 'uEars' | 'uEnergy' | 'uPower' | 'uOpen' | 'uPupil', { value: number }> & { uColor: { value: THREE.Color }; uLook: { value: THREE.Vector2 } }
 
 const glow = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } as const
 
@@ -184,10 +184,12 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
     const delta = animate ? Math.min(raw, 0.05) : 100 // still mode jumps straight to the final pose
     if (animate) u.uTime.value += delta
     u.uColor.value.lerp(target.set(look.color), 1 - Math.exp(-delta * 4))
-    const heard = s.voice.microphone_active ? Math.min(s.level * 7, 0.6) : 0
-    u.uEnergy.value = damp(u.uEnergy.value, look.energy + heard, 6, delta)
+    const heard = s.voice.microphone_active ? Math.min(sound.mic * 4, 0.25) : 0
+    u.uEnergy.value = damp(u.uEnergy.value, look.energy + heard, 2.5, delta)
+    // Advance by speed instead of multiplying time by energy, which would make the waves jump.
+    if (animate) u.uFlow.value += delta * (0.5 + u.uEnergy.value * 0.8)
     u.uPower.value = damp(u.uPower.value, look.power, 3, delta)
-    u.uMouth.value = damp(u.uMouth.value, s.voice.speaking ? Math.min(s.speech * 5, 1) : 0, 22, delta)
+    u.uMouth.value = damp(u.uMouth.value, s.voice.speaking ? Math.min(sound.speech * 5, 1) : 0, 22, delta)
     const twitch = animate && Math.sin(u.uTime.value * 0.7) > 0.985 ? Math.sin(u.uTime.value * 40) * 0.5 : 0
     u.uEars.value = damp(u.uEars.value, look.ears + twitch, 8, delta)
     u.uPupil.value = damp(u.uPupil.value, look.pupil, 5, delta)
@@ -227,7 +229,7 @@ export function Scene({ view }: { view: View }) {
   const motion = useStore((s) => s.settings.motion ?? 'full')
   const animate = motion === 'full' && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const u = useMemo<Uniforms>(() => ({
-    uTime: { value: 1 }, uMouth: { value: 0 }, uEars: { value: 0 }, uEnergy: { value: 0 }, uPower: { value: 0 }, uOpen: { value: 0 }, uPupil: { value: 0.4 },
+    uTime: { value: 1 }, uFlow: { value: 1 }, uMouth: { value: 0 }, uEars: { value: 0 }, uEnergy: { value: 0 }, uPower: { value: 0 }, uOpen: { value: 0 }, uPupil: { value: 0.4 },
     uColor: { value: new THREE.Color('#1d9bff') }, uLook: { value: new THREE.Vector2() },
   }), [])
   useEffect(() => {

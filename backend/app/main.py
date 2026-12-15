@@ -3,6 +3,7 @@ import asyncio
 import hmac
 import logging
 import os
+import socket
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -137,6 +138,9 @@ def main() -> None:
     parser.add_argument("--parent", type=int, help="exit when this process exits")
     args = parser.parse_args()
     os.umask(0o077)
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", port())) == 0:
+            raise SystemExit(f"Port {port()} is in use. CY3ER CAT is probably already running.")
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port(), log_level="warning"))
     app.state.parent, app.state.server = args.parent, server
     server.run()

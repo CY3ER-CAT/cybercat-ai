@@ -42,7 +42,7 @@
   .code { background: #040b13; border: 1px solid var(--color-line); border-radius: 7px; padding: 12px; overflow: auto; font: 12.5px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #12283b; }
   .row:first-child { border-top: 0; }
-  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #27e0ff; animation: blink 1.4s infinite; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #27e0ff; }
   .switch { appearance: none; flex: none; width: 40px; height: 22px; margin-top: 2px; border-radius: 11px; background: #1b3448; position: relative; cursor: pointer; transition: background 0.15s; }
   .switch::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 16px; border-radius: 50%; background: #9db7ca; transition: translate 0.15s; }
   .switch:checked { background: #0a78bf; }
@@ -57,7 +57,7 @@
   .prose-chat code { font-family: ui-monospace, monospace; font-size: 0.9em; color: #9ddcff; }
   .prose-chat a { color: #58c4ff; text-decoration: underline; }
   .prose-chat h1, .prose-chat h2, .prose-chat h3 { font-weight: 600; font-size: 1.05em; }
-  .dock { width: min(720px, 100%); margin: 0 auto; padding: 10px; border-radius: 22px; background: #081522e0; border: 1px solid #2b6288; box-shadow: 0 18px 50px #000a, inset 0 1px #6cc8ff33; backdrop-filter: blur(14px); pointer-events: auto; }
+  .dock { width: min(720px, 100%); margin: 0 auto; padding: 10px; border-radius: 22px; background: #081522f2; border: 1px solid #2b6288; box-shadow: 0 18px 50px #000a, inset 0 1px #6cc8ff33; pointer-events: auto; }
   .dock:focus-within { border-color: #4ab8f5; }
   .dock textarea:focus-visible { outline: none; }
   .mic { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%; cursor: pointer; color: #cdeaff; background: radial-gradient(circle at 35% 30%, #1c5f8f, #0a2a44 70%); border: 1px solid #3d8fc4; box-shadow: 0 6px 16px #0009, inset 0 1px #a6ddff55; transition: transform 0.15s; }
@@ -92,7 +92,6 @@
   .top-button { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 11px; background: #081725c9; border: 1px solid #24506f; cursor: pointer; pointer-events: auto; }
   .top-button:hover { background: #123a58; }
 }
-@keyframes blink { 50% { opacity: 0.35; } }
 @keyframes swing { from { opacity: 0; transform: perspective(1400px) rotateY(-18deg) translateX(60px); } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; } }

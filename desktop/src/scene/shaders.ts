@@ -16,7 +16,7 @@ void main(){
   float rows=line(vP.y*15.,.045)*.5+line(atan(vP.x,vP.z+.15)*9.,.03)*.3;
   float scan=exp(-pow((vP.y-mix(-1.1,1.6,fract(uTime*.16)))*9.,2.));
   vec3 base=uColor*(.035+key*.17)+vec3(.35,.2,1.)*side*.22;
-  vec3 c=base+uColor*(rim*1.35+rows*(.16+rim*.5+uEnergy*.22)+scan*(.16+uEnergy*.3));
+  vec3 c=base+uColor*(rim*1.35+rows*(.16+rim*.5+uEnergy*.22)+scan*.1);
   float ear=smoothstep(.85,1.3,vP.y)*smoothstep(.0,.16,vP.z+.05); c+=uColor*ear*.25;
   float edge=smoothstep(-.82,-.42,vP.y+sin(vP.x*14.+uTime)*.03);
   if(edge<.5+.5*sin(gl_FragCoord.x*1.7)*sin(gl_FragCoord.y*1.7)-.02) discard;
@@ -24,8 +24,8 @@ void main(){
 }
 
 export const dots = {
-  vertex: `${pose} uniform float uEnergy; attribute float aSeed; varying float vA;
-void main(){ vec3 p=pose(position); float fall=smoothstep(-.3,-.9,p.y); float t=fract(aSeed+uTime*(.05+uEnergy*.1));
+  vertex: `${pose} uniform float uEnergy,uFlow; attribute float aSeed; varying float vA;
+void main(){ vec3 p=pose(position); float fall=smoothstep(-.3,-.9,p.y); float t=fract(aSeed+uFlow*.1);
 p+=normal*(.015+uEnergy*.1*fract(aSeed*7.)*t); p.y-=fall*t*1.3; p.xz*=1.+fall*t*.5;
 vec4 mv=modelViewMatrix*vec4(p,1.); vA=mix(.45,1.-t,fall)*(.4+.6*fract(aSeed*13.)); gl_PointSize=(1.2+fract(aSeed*3.)*1.8)*(9./-mv.z); gl_Position=projectionMatrix*mv; }`,
   fragment: `uniform vec3 uColor; uniform float uPower; varying float vA; void main(){ float d=length(gl_PointCoord-.5); gl_FragColor=vec4(uColor*1.4,smoothstep(.5,.1,d)*vA*.75*uPower); }`,
@@ -44,11 +44,11 @@ void main(){ vec2 p=vUv; float lid=(1.-p.x*p.x)*.62*uOpen; float a=smoothstep(0.
 
 export const floor = {
   vertex: `varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragment: `uniform vec3 uColor; uniform float uTime,uEnergy,uPower; varying vec2 vP;
+  fragment: `uniform vec3 uColor; uniform float uFlow,uEnergy,uPower; varying vec2 vP;
 float grid(vec2 p){ vec2 g=abs(fract(p-.5)-.5)/fwidth(p); return 1.-min(min(g.x,g.y),1.); }
 void main(){ float r=length(vP); float fade=exp(-r*.2)*smoothstep(1.3,2.4,r);
-  float wave=exp(-pow(r-fract(uTime*(.12+uEnergy*.12))*13.,2.)*2.2);
-  float a=(grid(vP*1.1)*.34+grid(vP*.22)*.3)*fade*(1.+wave*3.)+exp(-r*.85)*.3+wave*fade*.12;
+  float wave=exp(-pow(r-fract(uFlow*.16)*13.,2.)*2.2);
+  float a=(grid(vP*1.1)*.34+grid(vP*.22)*.3)*fade*(1.+wave*.8*(1.-fract(uFlow*.16)))+exp(-r*.85)*.3;
   gl_FragColor=vec4(uColor,a*uPower); }`,
 }
 

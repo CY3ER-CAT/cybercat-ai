@@ -20,6 +20,7 @@ from app.core.events import bus
 from app.database.session import get_pref
 from app.security import audit
 from app.security.secrets import get_key
+from app.voice.neural import NAMES, VOICES, neural
 
 log = logging.getLogger(__name__)
 RATE, BLOCK = 16_000, 480  # 30 ms blocks
@@ -90,6 +91,7 @@ class Speaker:
         self.queue: asyncio.Queue[str] = asyncio.Queue()
         self.process: asyncio.subprocess.Process | None = None
         self.speaking = False
+        self.turn = 0  # goes up on every stop, so prepared speech is dropped
         self._task: asyncio.Task | None = None
 
     def say(self, text: str) -> None:
@@ -104,15 +106,28 @@ class Speaker:
         self.speaking = True
         bus.publish("voice", state="speaking")
         try:
-            while not self.queue.empty():
-                with tempfile.TemporaryDirectory(prefix="cy3er-tts-") as folder:
-                    path = await self.synthesize(self.queue.get_nowait(), Path(folder))
+            with tempfile.TemporaryDirectory(prefix="cy3er-tts-") as folder:
+                count, upcoming = 0, None
+                while upcoming or not self.queue.empty():
+                    turn, current = upcoming or self._prepare(folder, count)
+                    upcoming, count = None, count + 1
+                    path = await current
+                    if turn != self.turn:
+                        continue  # interrupted: drop speech prepared before the stop
+                    # Prepare the next sentence while this one plays, so there is no gap.
+                    if not self.queue.empty():
+                        upcoming = self._prepare(folder, count)
                     await self._play(path)
         except (OSError, RuntimeError, httpx.HTTPError) as exc:
             bus.publish("voice", state="error", detail=f"Speech failed: {type(exc).__name__}")
         finally:
             self.speaking = False
             bus.publish("voice", state="idle")
+
+    def _prepare(self, folder: str, number: int) -> tuple[int, asyncio.Task]:
+        target = Path(folder, str(number))
+        target.mkdir()
+        return self.turn, asyncio.create_task(self.synthesize(self.queue.get_nowait(), target))
 
     async def synthesize(self, text: str, folder: Path) -> Path:
         tamil = bool(TAMIL.search(text))
@@ -128,11 +143,19 @@ class Speaker:
                 return path
             log.warning("Cloud speech returned %s; using the system voice", response.status_code)
         rate = int(get_pref("voice_rate", 185))
+        voice = get_pref("voice_ta", "ta_0") if tamil else get_pref("voice_en", "af_heart")
+        if voice in NAMES:
+            language = "ta" if tamil else "en"
+            if neural.ready(language):
+                path = folder / "speech.wav"
+                await asyncio.to_thread(neural.synthesize, text, voice, rate / 185, path)
+                return path
+            neural.fetch(language)
+            voice = "Vani" if tamil else "Rishi"
         source = folder / "text.txt"
         source.write_text(text, encoding="utf-8")
         path = folder / "speech.wav"
         if IS_MAC:
-            voice = get_pref("voice_ta", "Vani") if tamil else get_pref("voice_en", "Rishi")
             argv = ["/usr/bin/say", "-v", voice, "-r", str(rate), "-f", str(source), "-o", str(path),
                     "--data-format=LEI16@22050"]
         elif IS_WINDOWS:
@@ -171,6 +194,7 @@ class Speaker:
             await asyncio.sleep(0.05)
 
     def stop(self) -> None:
+        self.turn += 1
         while not self.queue.empty():
             self.queue.get_nowait()
         if self.process:
@@ -220,6 +244,11 @@ class VoiceEngine:
 
     async def start(self, mode: str, conversation_id: str | None = None) -> None:
         await self.stop()
+        for language in ("en", "ta"):
+            if neural.ready(language):
+                await asyncio.to_thread(neural.load, language)  # so the first reply is not delayed
+            else:
+                neural.fetch(language)
         if not self.recognizer.downloaded():
             bus.publish("notice", text="Downloading the speech model once (about 480 MB). I'll start listening when it's ready.")
         await asyncio.to_thread(self.recognizer.load)
@@ -343,8 +372,8 @@ def microphones() -> list[dict]:
 
 async def system_voices() -> list[dict]:
     if not IS_MAC:
-        return []
+        return VOICES
     proc = await asyncio.create_subprocess_exec("/usr/bin/say", "-v", "?", stdout=asyncio.subprocess.PIPE)
     out = (await proc.communicate())[0].decode()
     rows = [re.match(r"(.+?)\s+([a-z]{2}_[A-Z]{2})\s+#", line) for line in out.splitlines()]
-    return [{"name": m[1], "language": m[2]} for m in rows if m and m[2][:2] in {"en", "ta"}]
+    return VOICES + [{"name": m[1], "label": f"{m[1]} (basic)", "language": m[2]} for m in rows if m and m[2][:2] in {"en", "ta"}]

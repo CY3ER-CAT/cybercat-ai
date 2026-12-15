@@ -13,7 +13,7 @@ type State = {
   online: boolean; stopped: boolean; page: string; compact: boolean
   conversation: string | null; messages: Message[]; stream: string; busy: boolean
   activity: Activity | null; approvals: Approval[]; model: { name: string; local: boolean } | null
-  voice: { mode: string; muted: boolean; speaking: boolean; microphone_active: boolean }; level: number; speech: number
+  voice: { mode: string; muted: boolean; speaking: boolean; microphone_active: boolean }
   settings: Record<string, any>; system: any; toast: { text: string; error: boolean } | null; tick: number
   go: (page: string) => void
   notify: (text: string, error?: boolean) => void
@@ -24,13 +24,16 @@ type State = {
   handle: (event: any) => void
 }
 
+/** Live loudness. Kept out of the store so it never redraws the interface. */
+export const sound = { mic: 0, speech: 0 }
+
 let toastTimer = 0
 
 export const useStore = create<State>((set, get) => ({
   online: false, stopped: false, page: 'home', compact: false,
   conversation: null, messages: [], stream: '', busy: false,
   activity: null, approvals: [], model: null,
-  voice: { mode: 'off', muted: false, speaking: false, microphone_active: false }, level: 0, speech: 0,
+  voice: { mode: 'off', muted: false, speaking: false, microphone_active: false },
   settings: {}, system: null, toast: null, tick: 0,
 
   go: (page) => set({ page }),
@@ -116,10 +119,10 @@ export const useStore = create<State>((set, get) => ({
         set({ stopped: event.value })
         break
       case 'level':
-        set({ level: event.value })
+        sound.mic = event.value
         break
       case 'speech':
-        set({ speech: event.value })
+        sound.speech = event.value
         break
       case 'voice': {
         const { type: _type, state: phase, detail, ...rest } = event

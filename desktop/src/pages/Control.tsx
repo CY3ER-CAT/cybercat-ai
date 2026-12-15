@@ -11,7 +11,7 @@ export function Voice() {
   const { voice, settings, attempt, conversation } = useStore()
   const { data } = useData<any>('voice', { microphones: [], voices: [] })
   const mode = (next: string) => attempt(async () => useStore.setState({ voice: await api('voice', 'POST', { mode: next, conversation_id: conversation }) }))
-  const voices = (language: string) => [...new Set<string>(data.voices.filter((v: any) => v.language.startsWith(language)).map((v: any) => v.name))]
+  const voices = (language: string) => [...new Map<string, any>(data.voices.filter((v: any) => v.language.startsWith(language)).map((v: any) => [v.name, v])).values()].map((v) => <option key={v.name} value={v.name}>{v.label}</option>)
   return (
     <>
       <Panel>
@@ -27,8 +27,8 @@ export function Voice() {
       </Panel>
       <Panel title="Voice settings">
         <div className="grid gap-4 sm:grid-cols-2">
-          <label>English voice<select className="select mt-1 block w-full" value={settings.voice_en ?? 'Rishi'} onChange={(e) => save({ voice_en: e.target.value })}>{voices('en').map((v) => <option key={v}>{v}</option>)}</select></label>
-          <label>Tamil voice<select className="select mt-1 block w-full" value={settings.voice_ta ?? 'Vani'} onChange={(e) => save({ voice_ta: e.target.value })}>{voices('ta').map((v) => <option key={v}>{v}</option>)}</select></label>
+          <label>English voice<select className="select mt-1 block w-full" value={settings.voice_en ?? 'af_heart'} onChange={(e) => save({ voice_en: e.target.value })}>{voices('en')}</select></label>
+          <label>Tamil voice<select className="select mt-1 block w-full" value={settings.voice_ta ?? 'ta_0'} onChange={(e) => save({ voice_ta: e.target.value })}>{voices('ta')}</select></label>
           <label>Spoken language<select className="select mt-1 block w-full" value={settings.voice_language ?? 'auto'} onChange={(e) => save({ voice_language: e.target.value })}><option value="auto">Detect English or Tamil</option><option value="en">English</option><option value="ta">Tamil</option></select></label>
           <label>Microphone<select className="select mt-1 block w-full" value={settings.microphone ?? ''} onChange={(e) => save({ microphone: e.target.value === '' ? null : Number(e.target.value) })}><option value="">System default</option>{data.microphones.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
           <label>Speed<input type="range" className="mt-1 block w-full" min={90} max={320} step={5} defaultValue={settings.voice_rate ?? 185} onPointerUp={(e) => save({ voice_rate: Number(e.currentTarget.value) })} onKeyUp={(e) => save({ voice_rate: Number(e.currentTarget.value) })} /></label>

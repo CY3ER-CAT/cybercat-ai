@@ -10,8 +10,8 @@ If the 3D is too heavy, choose Reduced motion or Low resource in Settings.
 
 ## Voice
 Open Voice. "Start talking" holds a conversation; "Wait for Hey Cyber Cat" listens for the wake phrase. The first
-use downloads a 480 MB speech model. If macOS voices sound flat, download an Enhanced or Premium voice under System Settings >
-Accessibility > Spoken Content, then pick it here.
+use downloads a 480 MB speech model. The natural
+voices download once too (about 350 MB for English, 77 MB for Tamil) and then run on this computer. Pick one under Voice.
 
 ## Cloud models
 Settings > AI providers: save a key, press Test, turn on "Allow cloud models", then choose a model for each kind of work.

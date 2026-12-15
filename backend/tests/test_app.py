@@ -227,6 +227,28 @@ def test_lips_follow_real_loudness(tmp_path):
     assert _envelope(tmp_path / "b.wav") == []
 
 
+async def test_interrupting_drops_prepared_speech(monkeypatch):
+    from app.voice.engine import Speaker
+    speaker, played = Speaker(), []
+
+    async def synthesize(text, _folder):
+        await asyncio.sleep(0.01)
+        return text
+
+    async def play(path):
+        played.append(path)
+        await asyncio.sleep(0.05)
+    monkeypatch.setattr(speaker, "synthesize", synthesize)
+    monkeypatch.setattr(speaker, "_play", play)
+    for text in ("one", "two", "three"):
+        speaker.say(text)
+    await asyncio.sleep(0.03)
+    speaker.stop()
+    speaker.say("new")
+    await speaker._task
+    assert played == ["one", "new"] and not speaker.speaking
+
+
 # --- desktop API ---
 @pytest.fixture
 def client(ai, monkeypatch):
