@@ -71,3 +71,8 @@ Choices:
   with all built-in tools off, so tools still go through our gateway. The app never reads or stores the Claude login, and API keys
   are removed from the command's environment so it cannot bill one.
 - There is no fallback to another model in this mode, including for messages marked private. Memory search uses words only.
+
+## 2026-12-15: Opening websites
+- There was no tool for websites, so "open YouTube in Brave" tried to open an app and then asked for Accessibility. Added open_website.
+  Plain requests ("open YouTube", "play X on YouTube") are recognised in computer/sites.py and run without a model.
+- Speech recognition gets a list of app and site names, and the assistant is told that voice text may be misheard.

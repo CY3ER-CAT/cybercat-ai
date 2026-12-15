@@ -183,6 +183,11 @@ class MacAutomationAdapter(DesktopAdapter):
         if result.returncode:
             raise ValueError(result.stderr.strip() or f"Could not open {name}")
 
+    def open_url(self, url: str, browser: str | None) -> None:
+        result = subprocess.run(["/usr/bin/open", *(["-a", browser] if browser else []), url], capture_output=True, text=True, timeout=20)
+        if result.returncode:
+            raise ValueError(f"{browser} is not installed" if browser else result.stderr.strip() or "No browser answered")
+
     def quit_app(self, name: str) -> None:
         from AppKit import NSWorkspace
         for app in NSWorkspace.sharedWorkspace().runningApplications():
@@ -274,6 +279,16 @@ class WindowsAutomationAdapter(DesktopAdapter):
         if any(c in name for c in '\\/:*?"<>|&'):
             raise ValueError("Use an application name, not a path")
         os.startfile(name)
+
+    def open_url(self, url, browser) -> None:
+        import os
+        programs = {"Brave Browser": "brave.exe", "Google Chrome": "chrome.exe", "Firefox": "firefox.exe", "Microsoft Edge": "msedge.exe"}
+        if browser is None:
+            os.startfile(url)
+        elif browser in programs:
+            os.startfile(programs[browser], arguments=url)
+        else:
+            raise ValueError(f"{browser} is not available on Windows")
 
     def quit_app(self, name) -> None:
         for w in self._desktop().windows():

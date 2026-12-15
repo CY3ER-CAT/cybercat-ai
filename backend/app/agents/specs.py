@@ -7,7 +7,7 @@ WEB = ["web_search", "read_page", "save_research"]
 MEMORY = ["remember", "recall"]
 SKILLS = ["find_skills", "use_skill"]
 TASKS = ["list_projects", "list_tasks", "add_task", "update_task"]
-DESKTOP = ["system_status", "list_processes", "list_windows", "open_app", "quit_app", "read_window", "read_screen",
+DESKTOP = ["system_status", "list_processes", "list_windows", "open_app", "open_website", "quit_app", "read_window", "read_screen",
            "click", "drag", "scroll", "type_text", "hotkey"]
 
 
@@ -42,10 +42,10 @@ AGENTS = {a.id: a for a in [
           "Track projects, tasks, progress and blockers using the task tools.", r"\b(milestone|blocker|project status|roadmap)\b"),
     Agent("sysadmin", "System Administration", "fast", (*DESKTOP, *READ, "make_folder", "move_file", "trash", "run_command"), 5,
           "Operate this computer and organise its files. Prefer read_window over read_screen, and labelled controls over guessing coordinates. "
-          "After each action, read the window again to confirm it worked.",
+          "After clicking or typing, read the window again to confirm it worked. Opening an app or website needs no such check.",
           r"\b(open|launch|quit|close|click|type|scroll|screen|window|cpu|ram|battery|disk|storage|process(?:es)?|files?|folders?|"
           r"director(?:y|ies)|delete|rename|move|organi[sz]e)\b"),
-    Agent("companion", "Voice Companion", "voice", ("system_status", "open_app", *TASKS, *MEMORY, "web_search", "delegate"), 5,
+    Agent("companion", "Voice Companion", "voice", ("system_status", "open_app", "open_website", *TASKS, *MEMORY, "web_search", "delegate"), 5,
           "Have a natural conversation. Hand multi-step specialist work to another agent with delegate."),
     Agent("data", "Data Science / ML", "coding", (*SKILLS, *EDIT, *WEB), 5,
           "Analyse data and run ML experiments in Python. Compute numbers by running code, never by guessing.",
@@ -56,7 +56,7 @@ AGENTS = {a.id: a for a in [
     Agent("finance", "Financial Analysis", "reasoning", (*WEB, *READ), 2,
           "Provide financial data analysis and research. You cannot place trades or move money. State your data's date and "
           "source, and the uncertainty.", r"\b(stocks?|shares?|invest\w*|portfolio|nifty|sensex|crypto|market cap)\b"),
-    Agent("productivity", "Personal Productivity", "fast", (*TASKS, *MEMORY, *SKILLS, *READ, "write_file", "make_folder", "open_app"), 3,
+    Agent("productivity", "Personal Productivity", "fast", (*TASKS, *MEMORY, *SKILLS, *READ, "write_file", "make_folder", "open_app", "open_website"), 3,
           "Organise tasks, notes, documents and reminders. Read and save files with your file tools, not by opening apps.", r"\b(remind|reminder|to-?do|tasks?|schedule|note down|remember)\b"),
 ]}
 

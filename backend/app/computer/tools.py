@@ -109,7 +109,7 @@ def register() -> None:
         Tool("system_status", "CPU, memory, storage and battery", Empty, _simple(1, lambda _: "Read system status"), _call(system_status)),
         Tool("list_processes", "Running processes by memory use", Empty, _simple(1, lambda _: "List processes"), _call(processes)),
         Tool("list_windows", "Open windows", Empty, _simple(1, lambda _: "List windows"), _call(lambda _: a.windows())),
-        Tool("open_app", "Open or switch to an application", AppArgs, _assess_open, _call(lambda x: a.open_app(x.name))),
+        Tool("open_app", "Open or switch to an application. For websites such as YouTube use open_website", AppArgs, _assess_open, _call(lambda x: a.open_app(x.name))),
         Tool("quit_app", "Politely quit an application", AppArgs, _simple(3, lambda x: f"Quit {x.name}"), _call(lambda x: a.quit_app(x.name))),
         Tool("read_window", "Labelled buttons, fields and text of the front window with click positions", Empty,
              _simple(2, lambda _: "Read the front window"), _call(lambda _: a.ui_tree())),

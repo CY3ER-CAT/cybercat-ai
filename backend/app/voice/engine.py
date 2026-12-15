@@ -78,7 +78,7 @@ class Recognizer:
                 language = "ta" if odds.get("ta", 0) > odds.get("en", 0) else "en"
             segments, _ = self._model.transcribe(audio, language=language, vad_filter=True, beam_size=3,
                                                  condition_on_previous_text=False,
-                                                 initial_prompt="Hey Cyber Cat. Wake up bro." if language == "en" else None)
+                                                 initial_prompt=f"Hey Cyber Cat. Wake up bro. {HINTS}" if language == "en" else None)
             text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
         return text.strip(), language
 
@@ -223,6 +223,8 @@ class Speaker:
             self.process.kill()
 
 
+# Names that are often misheard. Names only: given a whole command, the recogniser can repeat it when nobody spoke.
+HINTS = "YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code."
 NO_SOUND = ("no sound is reaching me. Open System Settings > Privacy & Security > Microphone, turn on CY3ER CAT, then "
             "quit and reopen the app")
 

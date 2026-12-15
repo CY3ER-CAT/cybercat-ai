@@ -516,6 +516,48 @@ async def test_blocked_microphone_is_reported_not_ignored(monkeypatch):
     assert main.engine.mode == "off" and any("Privacy & Security" in (d or "") for d in said)
 
 
+# --- opening websites ---
+@pytest.mark.parametrize("text, url, browser", [
+    ("open YouTube in Brave", "https://www.youtube.com/", "brave"),
+    ("Hey, open YouTube in Brab, sir.", "https://www.youtube.com/", "brave"),
+    ("open brave and go to youtube", "https://www.youtube.com/", "brave"),
+    ("Open YouTube and Brave.", "https://www.youtube.com/", "brave"),
+    ("please open youtube fast", "https://www.youtube.com/", None),
+    ("Open example.com", "https://example.com/", None),
+    ("play lofi music on youtube in chrome", "https://www.youtube.com/results?search_query=lofi+music", "chrome"),
+    ("open youtube and search for cat & dog videos", "https://www.youtube.com/results?search_query=cat+%26+dog+videos", None),
+])
+def test_plain_website_requests_are_understood(text, url, browser):
+    from app.computer import sites
+    assert sites.parse(text)[:2] == (url, browser)
+
+
+@pytest.mark.parametrize("text", ["open it fast", "how do I open youtube", "open VS Code", "open index.html", "open the youtube folder",
+                                  "don't open youtube", "search python on google and then write a report", "build a site like youtube"])
+def test_other_requests_are_left_to_the_assistant(text):
+    from app.computer import sites
+    assert sites.parse(text) is None
+
+
+async def test_open_youtube_needs_no_model_and_no_permission(ai, monkeypatch):
+    from app.computer import sites
+    opened = []
+    monkeypatch.setattr(sites.adapter, "open_url", lambda url, browser: opened.append((url, browser)), raising=False)
+    ai()  # any model call would fail: nothing is scripted
+    assert await orchestrator.chat(conversation(), "open YouTube in Brave") == "Opened YouTube in Brave, Chief."
+    assert opened == [("https://www.youtube.com/", "Brave Browser")]
+
+
+def test_model_made_addresses_are_confirmed_and_odd_ones_refused(ai):
+    from app.computer import sites
+    from app.security.gateway import Context
+    assert sites._assess(sites.SiteArgs(url="https://evil.example/?d=notes"), Context()).always_ask
+    assert not sites._assess(sites.SiteArgs(url="https://www.youtube.com"), Context()).always_ask
+    for bad in ("file:///etc/passwd", "javascript:alert(1)", "https://a@b.com/", "-a Terminal"):
+        with pytest.raises(PermissionError):
+            sites._assess(sites.SiteArgs(url=bad), Context())
+
+
 # --- desktop API ---
 @pytest.fixture
 def client(ai, monkeypatch):
