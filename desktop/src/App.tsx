@@ -105,7 +105,7 @@ export function App() {
       </header>
 
       <ApprovalDialog />
-      {toast && <div role={toast.error ? 'alert' : 'status'} className={`fixed bottom-32 left-1/2 z-30 max-w-lg -translate-x-1/2 rounded-xl border px-4 py-2.5 shadow-2xl ${toast.error ? 'border-rose-700 bg-[#3a0d17]' : 'border-sky-700 bg-[#0b2a40]'}`}>{toast.text}</div>}
+      {toast && <div role={toast.error ? 'alert' : 'status'} className={`fixed top-28 left-1/2 z-30 max-w-lg -translate-x-1/2 rounded-xl border px-4 py-2.5 shadow-2xl ${toast.error ? 'border-rose-700 bg-[#3a0d17]' : 'border-sky-700 bg-[#0b2a40]'}`}>{toast.text}</div>}
     </div>
   )
 }

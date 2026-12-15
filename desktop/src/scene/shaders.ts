@@ -54,7 +54,11 @@ vec4 mv=modelViewMatrix*vec4(p,1.); vA=mix(.45,1.-t,fall)*(.4+.6*fract(aSeed*13.
 export const eye = {
   vertex: `varying vec2 vUv; void main(){ vUv=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
   fragment: `uniform vec3 uColor; uniform float uOpen,uPupil,uPower; uniform vec2 uLook; varying vec2 vUv;
-void main(){ vec2 p=vUv; float lid=(1.-p.x*p.x)*.62*uOpen; float a=smoothstep(0.,.09,lid-abs(p.y)); if(a<.01) discard;
+void main(){ vec2 p=vUv; float lid=(1.-p.x*p.x)*.62*uOpen; float a=smoothstep(0.,.09,lid-abs(p.y));
+  // Asleep: a soft curved line where the lids meet.
+  float shut=smoothstep(.35,.1,uOpen)*smoothstep(.075,.02,abs(p.y+.2*(1.-p.x*p.x)-.06))*smoothstep(.95,.7,abs(p.x));
+  if(shut>.01 && uOpen<.35){ gl_FragColor=vec4(uColor*2.2*uPower,shut); return; }
+  if(a<.01 || uOpen<.12) discard;
   vec2 q=p-uLook*vec2(.2,.12); float r=length(q*vec2(1.,1.15));
   float pupil=smoothstep(.0,.05,length(q*vec2(1./max(uPupil,.05),1.7))-.62);
   float iris=smoothstep(.75,.1,r); float spokes=.75+.25*sin(atan(q.y,q.x)*26.);
