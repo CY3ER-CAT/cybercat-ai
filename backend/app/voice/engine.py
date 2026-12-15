@@ -1,0 +1,311 @@
+"""Local voice: microphone -> speech detection -> Whisper -> assistant -> natural system or cloud voice.
+
+The microphone opens only while the user has switched voice on. Audio stays in memory and is never saved.
+"""
+import asyncio
+import logging
+import re
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import numpy as np
+
+from app.core.config import IS_MAC, IS_WINDOWS, data_dir
+from app.core.events import bus
+from app.database.session import get_pref
+from app.security import audit
+from app.security.secrets import get_key
+
+log = logging.getLogger(__name__)
+RATE, BLOCK = 16_000, 480  # 30 ms blocks
+WAKE = re.compile(r"^\W*(?:hey|hay|hi|hello|ok|okay|a)?\W*(?:cyber|siber|cyba|saiber|cypher|சைபர்|சைபெர்)\W*(?:cat|kat|cad|cut|கேட்|கேட்டு?)\b[\s,.!?]*", re.IGNORECASE)
+TAMIL = re.compile(r"[஀-௿]")
+STOP_WORDS = re.compile(r"^\W*(?:stop|quiet|shut up|enough|நிறுத்து)\W*$", re.IGNORECASE)
+SENTENCE = re.compile(r"(.+?[.!?।\n]+)(?=\s|$)", re.DOTALL)
+
+
+def strip_wake(text: str) -> str | None:
+    """Text after the wake phrase, or None when the phrase is absent."""
+    match = WAKE.match(text)
+    return text[match.end():].strip() if match else None
+
+
+class Recognizer:
+    def __init__(self) -> None:
+        self._model = None
+        self._lock = threading.Lock()
+
+    def transcribe(self, audio: np.ndarray) -> tuple[str, str]:
+        from faster_whisper import WhisperModel
+        with self._lock:
+            if self._model is None:
+                self._model = WhisperModel(get_pref("stt_model", "small"), device="cpu", compute_type="int8",
+                                           download_root=str(data_dir() / "models"))
+            language = get_pref("voice_language", "auto")
+            if language == "auto":
+                # Chief speaks English or Tamil, so compare only those two.
+                _, _, scores = self._model.detect_language(audio)
+                odds = dict(scores)
+                language = "ta" if odds.get("ta", 0) > odds.get("en", 0) else "en"
+            segments, _ = self._model.transcribe(audio, language=language, vad_filter=True, beam_size=3,
+                                                 condition_on_previous_text=False,
+                                                 initial_prompt="Hey Cyber Cat." if language == "en" else None)
+            text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
+        return text.strip(), language
+
+
+class Speaker:
+    """Speaks sentences in order. `stop` cuts the current one off immediately."""
+
+    def __init__(self) -> None:
+        self.queue: asyncio.Queue[str] = asyncio.Queue()
+        self.process: asyncio.subprocess.Process | None = None
+        self.speaking = False
+        self._task: asyncio.Task | None = None
+
+    def say(self, text: str) -> None:
+        text = re.sub(r"```.*?```", " code omitted ", text, flags=re.DOTALL)
+        text = re.sub(r"https?://\S+", "link", re.sub(r"[*_`#>|]", "", text)).strip()
+        if text:
+            self.queue.put_nowait(text)
+            if self._task is None or self._task.done():
+                self._task = asyncio.create_task(self._drain())
+
+    async def _drain(self) -> None:
+        self.speaking = True
+        bus.publish("voice", state="speaking")
+        try:
+            while not self.queue.empty():
+                with tempfile.TemporaryDirectory(prefix="cy3er-tts-") as folder:
+                    path = await self.synthesize(self.queue.get_nowait(), Path(folder))
+                    await self._play(path)
+        except (OSError, RuntimeError, httpx.HTTPError) as exc:
+            bus.publish("voice", state="error", detail=f"Speech failed: {type(exc).__name__}")
+        finally:
+            self.speaking = False
+            bus.publish("voice", state="idle")
+
+    async def synthesize(self, text: str, folder: Path) -> Path:
+        tamil = bool(TAMIL.search(text))
+        if get_pref("tts_engine", "system") == "openai" and get_pref("allow_cloud", False) and get_key("openai"):
+            path = folder / "speech.wav"
+            async with httpx.AsyncClient(timeout=30) as client:
+                response = await client.post("https://api.openai.com/v1/audio/speech",
+                                             headers={"Authorization": f"Bearer {get_key('openai')}"},
+                                             json={"model": get_pref("openai_tts_model", "gpt-4o-mini-tts"), "input": text,
+                                                   "voice": get_pref("openai_voice", "alloy"), "response_format": "wav"})
+            if response.status_code == 200:
+                path.write_bytes(response.content)
+                return path
+            log.warning("Cloud speech returned %s; using the system voice", response.status_code)
+        rate = int(get_pref("voice_rate", 185))
+        source = folder / "text.txt"
+        source.write_text(text, encoding="utf-8")
+        path = folder / "speech.wav"
+        if IS_MAC:
+            voice = get_pref("voice_ta", "Vani") if tamil else get_pref("voice_en", "Rishi")
+            argv = ["/usr/bin/say", "-v", voice, "-r", str(rate), "-f", str(source), "-o", str(path),
+                    "--data-format=LEI16@22050"]
+        elif IS_WINDOWS:
+            argv = ["powershell", "-NoProfile", "-Command",
+                    ("Add-Type -A System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+                    "$s.SetOutputToWaveFile($args[1]); $s.Speak((Get-Content -Raw -Encoding UTF8 $args[0])); $s.Dispose()"),
+                    str(source), str(path)]
+        else:
+            raise RuntimeError("No system voice on this platform")
+        proc = await asyncio.create_subprocess_exec(*argv, stderr=asyncio.subprocess.PIPE)
+        _, error = await proc.communicate()
+        if proc.returncode or not path.exists():
+            raise RuntimeError(error.decode(errors="replace")[:200] or "Speech synthesis failed")
+        return path
+
+    async def _play(self, path: Path) -> None:
+        if IS_MAC:
+            argv = ["/usr/bin/afplay", "-v", str(get_pref("voice_volume", 1.0)), str(path)]
+        else:
+            argv = [sys.executable, "-c", "import sys,winsound;winsound.PlaySound(sys.argv[1],winsound.SND_FILENAME)", str(path)]
+        self.process = await asyncio.create_subprocess_exec(*argv)
+        try:
+            await self.process.wait()
+        finally:
+            self.process = None
+
+    def stop(self) -> None:
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        if self.process:
+            self.process.kill()
+
+
+class Segmenter:
+    """Splits a stream of audio blocks into utterances using an adaptive loudness threshold."""
+
+    def __init__(self, silence: float = 0.8, longest: float = 20) -> None:
+        self.silence_blocks, self.max_blocks = int(silence * RATE / BLOCK), int(longest * RATE / BLOCK)
+        self.noise, self.blocks, self.before, self.quiet, self.loud = 0.004, [], [], 0, 0
+
+    def feed(self, block: np.ndarray, boost: float = 1.0) -> np.ndarray | None:
+        level = float(np.sqrt(np.mean(block**2)))
+        speech = level > max(0.008, self.noise * 3) * boost
+        if not self.blocks:
+            if not speech:
+                self.noise = 0.97 * self.noise + 0.03 * level
+            self.before = [*self.before[-10:], block]
+            self.loud = self.loud + 1 if speech else 0
+            if self.loud >= 3:
+                self.blocks, self.before, self.quiet = self.before, [], 0
+            return None
+        self.blocks.append(block)
+        self.quiet = 0 if speech else self.quiet + 1
+        if self.quiet < self.silence_blocks and len(self.blocks) < self.max_blocks:
+            return None
+        audio = np.concatenate(self.blocks)
+        self.blocks, self.loud = [], 0
+        return audio if len(audio) > RATE * 0.5 else None
+
+
+class VoiceEngine:
+    def __init__(self) -> None:
+        self.recognizer, self.speaker = Recognizer(), Speaker()
+        self.mode = "off"  # off | wake | conversation
+        self.muted = False
+        self.conversation_id: str | None = None
+        self._task: asyncio.Task | None = None
+        self._reply: asyncio.Task | None = None
+        self._open_until = 0.0
+
+    def status(self) -> dict:
+        return {"mode": self.mode, "muted": self.muted, "microphone_active": self.mode != "off" and not self.muted,
+                "speaking": self.speaker.speaking}
+
+    async def start(self, mode: str, conversation_id: str | None = None) -> None:
+        await self.stop()
+        self.mode, self.muted, self.conversation_id = mode, False, conversation_id or self.conversation_id
+        self._task = asyncio.create_task(self._listen())
+        audit.record("microphone.on", mode=mode)
+        bus.publish("voice", state="listening", **self.status())
+
+    async def stop(self) -> None:
+        was_on, self.mode = self.mode != "off", "off"
+        self.interrupt()
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+        if was_on:
+            audit.record("microphone.off")
+            bus.publish("voice", state="off", **self.status())
+
+    def interrupt(self) -> None:
+        self.speaker.stop()
+        if self._reply and not self._reply.done():
+            self._reply.cancel()
+
+    async def _listen(self) -> None:
+        import sounddevice as sd
+        loop, blocks = asyncio.get_running_loop(), asyncio.Queue(maxsize=400)
+
+        def push(data):
+            if not blocks.full():
+                blocks.put_nowait(data)
+
+        def callback(data, _frames, _time, _status):
+            loop.call_soon_threadsafe(push, data[:, 0].copy())
+
+        segmenter, stream, last_level = Segmenter(), None, 0.0
+        try:
+            while True:
+                if self.muted:
+                    if stream:  # mute releases the device, so the OS indicator goes off too
+                        stream.close()
+                        stream = None
+                    await asyncio.sleep(0.1)
+                    continue
+                if stream is None:
+                    stream = sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="float32",
+                                            device=get_pref("microphone"), callback=callback)
+                    stream.start()
+                block = await blocks.get()
+                if time.monotonic() - last_level > 0.08:
+                    last_level = time.monotonic()
+                    bus.publish("level", value=round(float(np.sqrt(np.mean(block**2))), 4))
+                speaking = self.speaker.speaking
+                if speaking and not get_pref("barge_in", False):
+                    continue  # without headphones the microphone would hear our own voice
+                audio = segmenter.feed(block, boost=3 if speaking else 1)
+                if audio is not None:
+                    text, language = await asyncio.to_thread(self.recognizer.transcribe, audio)
+                    if text:
+                        self.heard(text, language)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.mode = "off"
+            bus.publish("voice", state="error", detail=f"Microphone error: {exc}", **self.status())
+        finally:
+            if stream:
+                stream.close()
+
+    def heard(self, text: str, language: str) -> None:
+        command = strip_wake(text)
+        addressed = command is not None or self.mode == "conversation" or time.monotonic() < self._open_until
+        if not addressed:
+            return  # not for us: discard without logging or showing it
+        command = text if command is None else command
+        self.interrupt()
+        if STOP_WORDS.match(command):
+            return
+        self._open_until = time.monotonic() + 25
+        if not command:
+            self.speaker.say("சொல்லுங்க Chief, நான் இங்க இருக்கேன்." if language == "ta"
+                             else "Yes, Chief. I'm here. What do you need?")
+            return
+        bus.publish("heard", text=command, language=language)
+        self._reply = asyncio.create_task(self._respond(command))
+
+    async def _respond(self, text: str) -> None:
+        from app.agents.orchestrator import chat
+        from app.database.models import Conversation
+        from app.database.session import db
+        if not self.conversation_id:
+            with db() as s:
+                row = Conversation(title="Voice conversation")
+                s.add(row)
+            self.conversation_id = row.id
+        buffer = ""
+
+        def speak(chunk: str) -> None:
+            nonlocal buffer
+            buffer += chunk
+            while match := SENTENCE.match(buffer):
+                self.speaker.say(match[1])
+                buffer = buffer[match.end():]
+
+        bus.publish("voice", state="thinking")
+        try:
+            reply = await chat(self.conversation_id, text, voice=True, on_text=speak)
+            self.speaker.say(buffer or ("" if SENTENCE.match(reply) else reply))
+        except ValueError as exc:
+            self.speaker.say(str(exc))
+        self._open_until = time.monotonic() + 25
+
+
+engine = VoiceEngine()
+
+
+def microphones() -> list[dict]:
+    import sounddevice as sd
+    return [{"id": i, "name": d["name"]} for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0]
+
+
+async def system_voices() -> list[dict]:
+    if not IS_MAC:
+        return []
+    proc = await asyncio.create_subprocess_exec("/usr/bin/say", "-v", "?", stdout=asyncio.subprocess.PIPE)
+    out = (await proc.communicate())[0].decode()
+    rows = [re.match(r"(.+?)\s+([a-z]{2}_[A-Z]{2})\s+#", line) for line in out.splitlines()]
+    return [{"name": m[1], "language": m[2]} for m in rows if m and m[2][:2] in {"en", "ta"}]

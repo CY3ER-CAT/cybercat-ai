@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CY3ER CAT Remote</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#05080f;color:#dcebf7;font:16px/1.5 system-ui;display:flex;flex-direction:column;height:100dvh}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #16324a}h1{font-size:16px;margin:0}
+main{flex:1;overflow:auto;padding:16px}footer{padding:12px;border-top:1px solid #16324a}form{display:flex;gap:8px}
+input{flex:1;min-width:0;background:#0b1522;border:1px solid #234a68;border-radius:8px;color:inherit;padding:12px;font-size:16px}
+button{background:#0d7fb8;color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:15px}button.stop{background:#b3273a}button.alt{background:#1a3145}
+.m{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#0b1522}.user{background:#0c3350;margin-left:15%}
+.card{border:1px solid #d08a1d;border-radius:10px;padding:12px;margin-bottom:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}.dim{color:#8ba5b9;font-size:14px}img{max-width:100%}[hidden]{display:none!important}
+</style>
+<header><h1>CY3ER CAT</h1><button class="stop" id="stop" hidden>STOP</button></header>
+<main><section id="pair" hidden><p>Enter the 8-digit code shown under Remote Devices on your computer.</p>
+<form id="pairForm"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Code" aria-label="Pairing code" required><input id="name" placeholder="Device name" aria-label="Device name" required><button>Pair</button></form></section>
+<p class="dim" id="status" role="status">Connecting...</p><div id="approvals"></div><div id="log" aria-live="polite"></div></main>
+<footer id="foot" hidden><form id="chat"><input id="text" placeholder="Message CY3ER CAT" aria-label="Message" autocomplete="off"><button>Send</button></form>
+<p><button class="alt" id="shot">View screen</button> <button class="alt" id="cancel">Cancel task</button></p></footer>
+<script>
+const $=id=>document.getElementById(id);let token=null,conv=null;const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');const enc=new TextEncoder();
+async function call(path,body,raw){const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token&&{Authorization:'Bearer '+token})},body:body&&JSON.stringify(body)});
+ if(!r.ok){const d=await r.json().catch(()=>({}));if(r.status===401)token=null;throw new Error(d.detail||'Request failed')}return raw?r.blob():r.json()}
+async function login(){const id=localStorage.device,secret=localStorage.secret;if(!id){$('pair').hidden=false;$('status').textContent='Not paired yet';return false}
+ const {nonce}=await call('/challenge',{device_id:id});const key=hex(await crypto.subtle.digest('SHA-256',enc.encode(secret)));
+ const k=await crypto.subtle.importKey('raw',enc.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ token=(await call('/login',{device_id:id,proof:hex(await crypto.subtle.sign('HMAC',k,enc.encode(nonce)))})).token;$('foot').hidden=$('stop').hidden=false;$('pair').hidden=true;return true}
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+async function refresh(){if(!token&&!await login())return;const s=await call('/status');
+ $('status').textContent=(s.stopped?'STOPPED. Resume from the computer. ':'')+`CPU ${s.system.cpu}% | Memory ${s.system.memory}% | `+(s.tasks[0]?`${s.tasks[0].agent}: ${s.tasks[0].status}`:'No tasks');
+ $('approvals').replaceChildren(...s.approvals.map(a=>{const c=el('div','','card');c.append(el('strong',`Level ${a.level}: ${a.action}`),el('div',a.reason,'dim'),el('pre',[...a.commands,...a.files,a.preview].join('\n')));
+  for(const ok of [true,false]){const b=el('button',ok?'Approve':'Reject',ok?'':'alt');b.disabled=ok&&a.level>s.max_level;b.onclick=()=>act(()=>call('/approvals/'+a.id,{approve:ok}));c.append(b,' ')}return c}));
+ if(conv){const c=await call('/chat/'+conv);$('log').replaceChildren(...c.messages.map(m=>el('div',m.content,'m '+m.role)));if(c.busy)$('log').append(el('div','Working...','dim'))}}
+async function act(f){try{await f();await refresh()}catch(e){$('status').textContent=e.message}}
+$('pairForm').onsubmit=e=>{e.preventDefault();act(async()=>{const r=await call('/pair',{code:$('code').value,name:$('name').value,os:navigator.platform});localStorage.device=r.device_id;localStorage.secret=r.secret;$('pair').hidden=true;$('status').textContent='Paired. Now approve this device on your computer.'})};
+$('chat').onsubmit=e=>{e.preventDefault();const t=$('text').value.trim();if(t)act(async()=>{conv=(await call('/chat',{text:t,conversation_id:conv})).conversation_id;$('text').value=''})};
+$('stop').onclick=()=>act(()=>call('/stop',{}));$('cancel').onclick=()=>conv&&act(()=>call(`/chat/${conv}/cancel`,{}));
+$('shot').onclick=()=>act(async()=>{const b=await call('/screenshot',null,true);const r=new FileReader();r.onload=()=>{const i=new Image();i.src=r.result;i.alt='Computer screen';$('approvals').append(i)};r.readAsDataURL(b)});
+async function loop(){try{await refresh()}catch(e){$('status').textContent=e instanceof TypeError?'The computer is offline, asleep or unreachable.':e.message}setTimeout(loop,token?2500:7000)}loop();
+</script></html>

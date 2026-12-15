@@ -1,0 +1,41 @@
+[project]
+name = "cy3er-cat-backend"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "pydantic>=2",
+  "sqlalchemy>=2",
+  "alembic",
+  "httpx",
+  "keyring",
+  "platformdirs",
+  "psutil",
+  "numpy",
+  "send2trash",
+  "cryptography",
+  "pyobjc-framework-quartz>=13.1 ; sys_platform == 'darwin'",
+  "pyobjc-framework-applicationservices>=13.1 ; sys_platform == 'darwin'",
+  "pyobjc-framework-vision>=13.1 ; sys_platform == 'darwin'",
+  "pyobjc-framework-cocoa>=13.1 ; sys_platform == 'darwin'",
+  "pywinauto>=0.6.9 ; sys_platform == 'win32'",
+  "pillow>=13.0.0",
+  "beautifulsoup4>=4.15.0",
+  "faster-whisper>=1.2.1",
+  "sounddevice>=0.5.6",
+]
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "ruff"]
+[tool.uv]
+package = false
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+ignore = ["BLE001", "PLW1510", "SIM117", "B008", "B017"]

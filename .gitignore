@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+build/
+target/
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log

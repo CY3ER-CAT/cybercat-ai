@@ -1,0 +1,345 @@
+import asyncio
+import hashlib
+import hmac
+import json
+
+import httpx
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app import main
+from app.agents import orchestrator
+from app.agents.specs import AGENTS, choose
+from app.core.config import local_token
+from app.database.models import AgentTask, AIModel, AIProvider, Conversation, RemoteSession, UsageRecord, now
+from app.database.session import db, set_pref
+from app.intelligence import providers, router
+from app.intelligence.providers import Anthropic, OpenAICompatible, ProviderError
+from app.memory import service as memory
+from app.remote import service as remote
+from app.security.gateway import gateway
+from app.voice.engine import RATE, Segmenter, strip_wake
+
+REAL_CLIENT = httpx.AsyncClient
+
+
+class Scripted:
+    """Stands in for a model: plays back a fixed list of turns."""
+    def __init__(self, *turns):
+        self.turns, self.seen = list(turns), []
+
+    async def stream(self, model, messages, tools, max_tokens=4096, schema=None):
+        self.seen.append((model, json.loads(json.dumps(messages)), tools))
+        turn = self.turns.pop(0)
+        if isinstance(turn, Exception):
+            raise turn
+        for item in turn:
+            yield item
+        yield "usage", (10, 5)
+
+
+def call(name, **args):
+    return "tool", {"id": "c1", "name": name, "args": args}
+
+
+@pytest.fixture
+def ai(monkeypatch):
+    gateway.tools.clear()
+    main.register_tools()
+    router.seed()
+    with db() as s:
+        rows = {p.name: p for p in s.scalars(select(AIProvider))}
+        rows["openai"].enabled = True
+        s.add(AIModel(provider_id=rows["ollama"].id, name="local", capabilities=["tools", "vision"]))
+        s.add(AIModel(provider_id=rows["openai"].id, name="cloud", capabilities=[]))
+
+    async def no_embedding(_text):
+        return None, None
+    monkeypatch.setattr(memory, "_embed", no_embedding)
+
+    def install(*turns):
+        fake = Scripted(*turns)
+        monkeypatch.setattr(router, "build", lambda _name: fake)
+        return fake
+    return install
+
+
+def conversation() -> str:
+    with db() as s:
+        row = Conversation()
+        s.add(row)
+    return row.id
+
+
+# --- orchestration ---
+async def test_agent_uses_tools_and_reports(ai, ws):
+    fake = ai([call("write_file", path="hi.py", content="print('meow')")],
+              [call("run_command", command=["python3", "hi.py"], cwd=str(ws))], [("text", "Done, Chief.")])
+    reply = await orchestrator.chat(conversation(), "create a python script")
+    assert reply == "Done, Chief."
+    assert "meow" in fake.seen[2][1][-1]["content"]
+    with db() as s:
+        assert s.scalar(select(AgentTask)).status == "done"
+        assert s.scalar(select(UsageRecord)).cost_usd == 0
+
+
+async def test_untested_changes_are_disclosed(ai, ws):
+    ai([call("write_file", path="a.py", content="x")], [("text", "All finished!")])
+    assert "has not been tested" in await orchestrator.chat(conversation(), "fix the code")
+
+
+async def test_agent_cannot_use_a_tool_outside_its_list(ai, ws):
+    fake = ai([call("write_file", path="a", content="x")], [("text", "ok")])
+    await orchestrator.chat(conversation(), "hi", agent_id="finance")
+    assert "does not have that tool" in fake.seen[1][1][-1]["content"]
+    assert not (ws / "a").exists()
+
+
+def test_every_agent_tool_exists(ai):
+    assert len(AGENTS) == 10
+    assert {t for a in AGENTS.values() for t in a.tools} <= set(gateway.tools)
+
+
+@pytest.mark.parametrize("text,agent", [("debug my django app", "software"), ("is this package vulnerable? security check", "security"),
+    ("open Safari", "sysadmin"), ("Delete the primes folder", "sysadmin"), ("remind me to call Amma", "productivity"), ("good morning!", "companion"),
+    ("I'm tired", "companion"), ("latest news on fusion", "research")])
+def test_agent_choice(text, agent):
+    assert choose(text).id == agent
+
+
+async def test_cancel_marks_task(ai):
+    class Slow(Scripted):
+        async def stream(self, *a, **k):
+            await asyncio.sleep(30)
+            yield "text", "late"
+    ai()
+    router.build = lambda _n: Slow()
+    cid = conversation()
+    task = asyncio.create_task(orchestrator.chat(cid, "hello"))
+    await asyncio.sleep(0.1)
+    assert orchestrator.cancel(cid)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert cid not in orchestrator.active
+
+
+# --- routing ---
+def test_cloud_is_opt_in_and_never_used_for_private(ai):
+    set_pref("routes", {"coding": "openai/cloud", "private": "openai/cloud"})
+    assert [c.model for c in router.candidates("coding")] == ["local"]
+    set_pref("allow_cloud", True)
+    assert [c.model for c in router.candidates("coding")] == ["cloud", "local"]
+    assert [c.model for c in router.candidates("private", pinned="openai/cloud")] == ["local"]
+
+
+async def test_failover_then_clear_error(ai):
+    set_pref("allow_cloud", True)
+    set_pref("routes", {"fast": "openai/cloud"})
+    fake = ai(ProviderError("no key"), [("text", "local here")])
+    assert await router.complete(router.candidates("fast"), [{"role": "user", "content": "x"}]) == "local here"
+    assert [s[0] for s in fake.seen] == ["cloud", "local"]
+    ai(ProviderError("down"))
+    with pytest.raises(ProviderError, match="Every model failed"):
+        await router.complete([router.Choice("ollama", "local", True)], [])
+
+
+def test_unknown_price_is_not_reported_as_zero(ai):
+    assert router._cost(router.Choice("openai", "cloud", False), 10, 10) is None
+
+
+def mock_http(monkeypatch, lines):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, text="\n".join(lines))
+    monkeypatch.setattr(providers, "get_key", lambda _n: "k")
+    monkeypatch.setattr(providers.httpx, "AsyncClient", lambda **k: REAL_CLIENT(transport=httpx.MockTransport(handler)))
+    return sent
+
+
+async def test_openai_stream_joins_split_tool_calls(monkeypatch):
+    def line(delta):
+        return "data: " + json.dumps({"choices": [{"delta": delta}]})
+    mock_http(monkeypatch, [
+        line({"content": "Hi"}), line({"tool_calls": [{"index": 0, "id": "a", "function": {"name": "f", "arguments": '{"x"'}}]}),
+        line({"tool_calls": [{"index": 0, "function": {"arguments": ":1}"}}]}),
+        'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2}}', "data: [DONE]"])
+    out = [x async for x in OpenAICompatible("openai", "https://x", False).stream("m", [{"role": "user", "content": "q"}], [])]
+    assert out == [("text", "Hi"), ("tool", {"id": "a", "name": "f", "args": {"x": 1}}), ("usage", (3, 2))]
+
+
+async def test_anthropic_stream_and_message_shape(monkeypatch):
+    events = [{"type": "message_start", "message": {"usage": {"input_tokens": 7}}},
+              {"type": "content_block_start", "content_block": {"type": "tool_use", "id": "t", "name": "f"}},
+              {"type": "content_block_delta", "delta": {"type": "input_json_delta", "partial_json": '{"x":1}'}},
+              {"type": "content_block_stop"}, {"type": "message_delta", "usage": {"output_tokens": 4}}]
+    sent = mock_http(monkeypatch, ["data: " + json.dumps(e) for e in events])
+    messages = [{"role": "system", "content": "S"}, {"role": "user", "content": "q"},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "name": "f", "args": {}}, {"id": "2", "name": "f", "args": {}}]},
+                {"role": "tool", "tool_call_id": "1", "name": "f", "content": "a"},
+                {"role": "tool", "tool_call_id": "2", "name": "f", "content": "b"}]
+    out = [x async for x in Anthropic("anthropic", "https://x", False).stream("m", messages, [])]
+    assert out == [("tool", {"id": "t", "name": "f", "args": {"x": 1}}), ("usage", (7, 4))]
+    assert sent[0]["system"] == "S" and [m["role"] for m in sent[0]["messages"]] == ["user", "assistant", "user"]
+    assert len(sent[0]["messages"][2]["content"]) == 2
+
+
+# --- memory ---
+async def test_memory_save_recall_and_secret_refusal(ai):
+    await memory.save("Chief prefers Django with PostgreSQL", "personal")
+    await memory.save("Chief prefers Django with PostgreSQL", "personal")
+    hits = await memory.recall("which Django database does Chief like")
+    assert len(hits) == 1
+    with pytest.raises(ValueError, match="Credentials"):
+        await memory.save("my password is hunter22", "personal")
+
+
+# --- voice ---
+@pytest.mark.parametrize("text,rest", [("Hey Cyber Cat. Open Safari", "Open Safari"), ("hey, cybercat", ""), ("Hey Cyber Kat!", ""),
+    ("Hey cyber security is fun", None), ("I told the cyber cat", None), ("The cat sat", None)])
+def test_wake_phrase(text, rest):
+    assert strip_wake(text) == rest
+
+
+def test_segmenter_finds_one_utterance():
+    quiet, loud = np.zeros(480, np.float32) + 0.001, np.random.default_rng(0).normal(0, 0.1, 480).astype(np.float32)
+    seg, found = Segmenter(), []
+    for block in [quiet] * 30 + [loud] * 50 + [quiet] * 60:
+        if (audio := seg.feed(block)) is not None:
+            found.append(audio)
+    assert len(found) == 1 and 1.4 < len(found[0]) / RATE < 2.8
+
+
+# --- desktop API ---
+@pytest.fixture
+def client(ai, monkeypatch):
+    ai([("text", "Hello Chief")])
+
+    async def nothing(_name):
+        return []
+    monkeypatch.setattr(router, "refresh", nothing)
+    monkeypatch.setattr(main.engine, "stop", lambda: asyncio.sleep(0))
+    monkeypatch.setattr("app.security.secrets.get_key", lambda _n: None)
+    with TestClient(main.app) as c:
+        c.headers["Authorization"] = f"Bearer {local_token()}"
+        yield c
+
+
+def test_api_rejects_missing_or_wrong_token(client):
+    for headers in ({"Authorization": ""}, {"Authorization": "Bearer nope"}):
+        for path in ("/api/v1/system", "/api/v1/memory", "/api/v1/security/audit"):
+            assert client.get(path, headers=headers).status_code == 401
+    assert client.get("/health").status_code == 200
+
+
+def test_api_reads_work(client):
+    for path in ("chat", "providers", "models", "models/usage", "memory", "projects", "tasks", "agents", "agents/tasks",
+                 "automation/history", "approvals", "computer/permissions", "remote", "devices", "research",
+                 "security/findings", "security/audit", "system", "system/notifications", "settings"):
+        assert client.get(f"/api/v1/{path}").status_code == 200, path
+
+
+def test_websocket_needs_token_and_streams_chat(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text("wrong")
+        with pytest.raises(Exception):
+            ws.receive_json()
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text(local_token())
+        client.get("/api/v1/system")
+        client.post("/api/v1/chat", json={"text": "hello"})
+        seen = []
+        while not seen or seen[-1]["type"] != "idle":
+            seen.append(ws.receive_json())
+    assert "Hello Chief" in "".join(e["text"] for e in seen if e["type"] == "token")
+
+
+def test_settings_reject_unknown_and_invalid(client):
+    assert client.patch("/api/v1/settings", json={"voice_rate": 200}).json()["voice_rate"] == 200
+    for bad in ({"nope": 1}, {"voice_rate": 9999}, {"allow_cloud": "yes"}):
+        assert client.patch("/api/v1/settings", json=bad).status_code == 422
+
+
+def test_project_registration_is_bounded(client, home):
+    (home / "app").mkdir()
+    (home / "app/manage.py").touch()
+    made = client.post("/api/v1/projects", json={"path": str(home / "app")})
+    assert made.json()["stack"] == ["Django"] and made.json()["trusted"] is False
+    assert client.post("/api/v1/projects", json={"path": str(home)}).status_code == 403
+
+
+def test_stop_blocks_tools_until_resumed(client):
+    run = {"tool": "system_status"}
+    assert client.post("/api/v1/computer/run", json=run).status_code == 200
+    client.post("/api/v1/system/stop")
+    assert client.post("/api/v1/computer/run", json=run).status_code == 403
+    client.post("/api/v1/system/resume")
+    assert client.post("/api/v1/computer/run", json=run).status_code == 200
+
+
+# --- remote access ---
+@pytest.fixture
+def phone(ai):
+    remote.auth_limit.hits.clear()
+    remote.challenges.clear()
+    return TestClient(remote.app, base_url="https://testserver")
+
+
+def pair(phone):
+    r = phone.post("/pair", json={"code": remote.pairing.create(), "name": "Phone"}).json()
+    return r["device_id"], r["secret"]
+
+
+def sign_in(phone, device, secret):
+    nonce = phone.post("/challenge", json={"device_id": device}).json()["nonce"]
+    key = hashlib.sha256(secret.encode()).hexdigest().encode()
+    body = {"device_id": device, "proof": hmac.new(key, nonce.encode(), hashlib.sha256).hexdigest()}
+    return phone.post("/login", json=body), body
+
+
+def test_remote_pair_approve_use_revoke(phone):
+    device, secret = pair(phone)
+    assert sign_in(phone, device, secret)[0].status_code == 403
+    remote.approve_device(device, 2)
+    response, body = sign_in(phone, device, secret)
+    auth = {"Authorization": "Bearer " + response.json()["token"]}
+    assert phone.get("/status", headers=auth).status_code == 200
+    assert phone.get("/screenshot", headers=auth).status_code == 403
+    assert phone.post("/login", json=body).status_code == 401  # replay
+    remote.revoke_device(device)
+    assert phone.get("/status", headers=auth).status_code == 401
+    assert sign_in(phone, device, secret)[0].status_code == 403
+
+
+def test_remote_rejects_strangers(phone):
+    for path in ("/status", "/screenshot", "/chat/x"):
+        assert phone.get(path).status_code == 401
+    assert phone.post("/stop").status_code == 401
+    assert phone.get("/api/v1/system").status_code == 404
+    code = remote.pairing.create()
+    for _ in range(5):
+        assert phone.post("/pair", json={"code": "00000000x", "name": "x"}).status_code == 403
+    assert phone.post("/pair", json={"code": code, "name": "x"}).status_code == 403  # locked after five failures
+    for _ in range(6):
+        last = phone.post("/pair", json={"code": "1", "name": "x"})
+    assert last.status_code == 429
+
+
+def test_remote_session_expires(phone):
+    device, secret = pair(phone)
+    remote.approve_device(device, 1)
+    auth = {"Authorization": "Bearer " + sign_in(phone, device, secret)[0].json()["token"]}
+    with db() as s:
+        s.scalar(select(RemoteSession)).expires_at = now()
+    assert phone.get("/status", headers=auth).status_code == 401
+
+
+def test_remote_never_offers_public_or_loopback_addresses(monkeypatch):
+    import socket
+    from types import SimpleNamespace as N
+    ips = ["127.0.0.1", "8.8.8.8", "192.168.1.5", "100.100.1.1"]
+    monkeypatch.setattr(remote.psutil, "net_if_addrs", lambda: {"e": [N(family=socket.AF_INET, address=a) for a in ips]})
+    assert [a["address"] for a in remote.addresses()] == ["100.100.1.1", "192.168.1.5"]

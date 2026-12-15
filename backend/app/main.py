@@ -1,0 +1,146 @@
+import argparse
+import asyncio
+import hmac
+import logging
+import os
+from contextlib import asynccontextmanager
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import select, update
+
+from app.agents import tools as agent_tools
+from app.api.routes import api
+from app.computer import tools as computer_tools
+from app.core.config import VERSION, local_token, port
+from app.core.events import bus
+from app.database.models import AgentTask, ApprovalRequest, Notification, ProjectTask, now
+from app.database.session import db, init_db
+from app.development import files, terminal
+from app.intelligence import router
+from app.intelligence.providers import ProviderError
+from app.remote.service import remote
+from app.research import web
+from app.security import scanner
+from app.security.gateway import Denied, gateway
+from app.voice.engine import engine
+
+log = logging.getLogger(__name__)
+ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]
+
+
+def register_tools() -> None:
+    for module in (files, terminal, web, computer_tools, agent_tools, scanner):
+        module.register()
+
+
+async def reminders() -> None:
+    while True:
+        with db() as s:
+            for task in s.scalars(select(ProjectTask).where(ProjectTask.due_at <= now(), ProjectTask.status != "done")):
+                task.due_at = None
+                s.add(Notification(title="Reminder", body=task.title))
+                bus.publish("notice", text=f"Chief, a reminder: {task.title}")
+        await asyncio.sleep(15)
+
+
+async def watch_parent(pid: int, server: uvicorn.Server) -> None:
+    """Shut down if the desktop app that started us goes away, so no orphan keeps the port."""
+    import psutil
+    while psutil.pid_exists(pid):
+        await asyncio.sleep(2)
+    server.should_exit = True
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    local_token()  # the desktop app reads this file as soon as /health answers
+    init_db()
+    router.seed()
+    if not gateway.tools:
+        register_tools()
+    with db() as s:  # anything still open belonged to a previous run
+        s.execute(update(ApprovalRequest).where(ApprovalRequest.status == "pending").values(status="expired"))
+        s.execute(update(AgentTask).where(AgentTask.status == "running").values(status="interrupted", finished_at=now()))
+    try:
+        await router.refresh("ollama")
+    except ProviderError:
+        log.warning("Ollama is not running; local models are unavailable until it starts")
+    jobs = [asyncio.create_task(reminders())]
+    if parent := getattr(app.state, "parent", None):
+        jobs.append(asyncio.create_task(watch_parent(parent, app.state.server)))
+    yield
+    for job in jobs:
+        job.cancel()
+    await engine.stop()
+    await remote.stop()
+
+
+def require_token(request: Request) -> None:
+    supplied = request.headers.get("authorization", "").removeprefix("Bearer ")
+    if not hmac.compare_digest(supplied.encode(), local_token().encode()):
+        raise HTTPException(401, "Not authorised")
+
+
+app = FastAPI(title="CY3ER CAT", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type"])
+app.include_router(api, dependencies=[Depends(require_token)])
+
+
+def _handler(status: int):
+    async def handle(_request, exc):
+        return JSONResponse({"detail": str(exc).strip("'\"")}, status)
+    return handle
+
+
+for error, code in ((Denied, 403), (PermissionError, 403), (KeyError, 404), (ValueError, 422), (ProviderError, 502),
+                    (RuntimeError, 500), (OSError, 500)):
+    app.add_exception_handler(error, _handler(code))
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"app": "cy3er-cat", "version": VERSION}
+
+
+@app.websocket("/ws")
+async def events(socket: WebSocket) -> None:
+    if socket.headers.get("origin") not in {None, *ORIGINS}:
+        await socket.close(4403)
+        return
+    await socket.accept()
+    try:  # browsers cannot set headers here, so the token is the first message
+        token = await asyncio.wait_for(socket.receive_text(), 5)
+    except (TimeoutError, WebSocketDisconnect):
+        return
+    if not hmac.compare_digest(token.encode(), local_token().encode()):
+        await socket.close(4401)
+        return
+    with bus.subscribe() as queue:
+        async def send():
+            while True:
+                await socket.send_json(await queue.get())
+        sender = asyncio.create_task(send())
+        try:
+            while True:
+                await socket.receive_text()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            sender.cancel()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--parent", type=int, help="exit when this process exits")
+    args = parser.parse_args()
+    os.umask(0o077)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port(), log_level="warning"))
+    app.state.parent, app.state.server = args.parent, server
+    server.run()
+
+
+if __name__ == "__main__":
+    main()
