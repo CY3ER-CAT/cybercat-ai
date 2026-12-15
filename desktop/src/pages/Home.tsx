@@ -1,4 +1,4 @@
-import { Brain, Check, Hammer, MessageSquare, Mic, Monitor, Settings } from 'lucide-react'
+import { Brain, Check, Hammer, MessageSquare, Mic, Monitor, Power, Settings } from 'lucide-react'
 import { type ComponentType, useState } from 'react'
 import { api } from '../api'
 import { MicButton, stopReply } from '../components/Composer'
@@ -71,7 +71,7 @@ function Setup() {
 
 /** Only the cat, its places and the microphone. Conversations live behind Chat. */
 export function Home() {
-  const { busy, voice, settings, online, compact, go } = useStore()
+  const { busy, voice, settings, online, compact, go, stopped, attempt } = useStore()
   const setup = online && settings.onboarded === null && !compact
   const places = [...LEFT, ...RIGHT]
   return (
@@ -80,8 +80,10 @@ export function Home() {
       {setup && <div className="px-4 pb-4"><Setup /></div>}
       <nav aria-label="Places" className={`flex flex-wrap justify-center gap-2 px-4 pb-4 ${compact ? '' : 'lg:hidden'}`}>{(compact ? places.slice(0, 1) : places).map(([page, title]) => <button key={page} className="suggest" onClick={() => go(page)}>{title}</button>)}</nav>
       <div className="pointer-events-auto flex flex-col items-center gap-3 pb-6">
-        <MicButton large />
-        {busy || voice.speaking ? <button className="suggest" onClick={stopReply}>Stop talking</button>
+        {stopped
+          ? <button className="mic mic-large" aria-label="Wake CY3ER CAT" title="Resume" disabled={!online} onClick={() => attempt(() => api('system/resume', 'POST'))}><Power size={34} /></button>
+          : <MicButton large />}
+        {stopped ? <p className="dim text-sm">Press to wake me</p> : busy || voice.speaking ? <button className="suggest" onClick={stopReply}>Stop talking</button>
           : <p className="dim text-sm">{!online ? 'Waking up' : voice.mode === 'off' ? 'Press to talk' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : 'Listening. Press to turn the microphone off'}</p>}
       </div>
     </div>

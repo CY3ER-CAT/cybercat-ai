@@ -289,19 +289,9 @@ async def test_mode_is_announced_without_asking_the_model(ai, monkeypatch):
     assert spoken == ["Hacker mode activated, Chief."] and not fake.seen
 
 
-def test_greeting_speaks_once_per_opening(monkeypatch):
-    from app.voice import greeting
-    spoken = []
-    monkeypatch.setattr(main.engine.speaker, "say", spoken.append)
-    monkeypatch.setattr(greeting, "_last", 0.0)
-    assert "Chief" in greeting.greet()
-    assert greeting.greet() is None
-    assert len(spoken) == 1 and "Cyber Cat" in spoken[0]
-    monkeypatch.setattr(greeting, "_last", 0.0)
-    set_pref("greeting", False)
-    assert greeting.greet() is None
-    assert greeting.compose(8, False).startswith("Good morning") and greeting.compose(13, False).startswith("Good afternoon")
-    assert greeting.compose(22, True).startswith("Good evening") and "Resume" in greeting.compose(22, True)
+def test_greeting_matches_the_time_of_day():
+    from app.voice.greeting import compose
+    assert [compose(h).split(".")[0] for h in (8, 13, 22, 2)] == ["Good morning", "Good afternoon", "Good evening", "Good evening"]
 
 
 # --- desktop API ---
@@ -362,14 +352,32 @@ def test_project_registration_is_bounded(client, home):
     assert client.post("/api/v1/projects", json={"path": str(home)}).status_code == 403
 
 
-def test_stop_means_normal_mode_and_resume_means_hacker_mode(client, monkeypatch):
-    spoken = []
+def test_stop_is_sleep_and_resume_is_wake(client, monkeypatch):
+    from app.core import power
+    spoken, unloaded = [], []
+
+    async def unload():
+        unloaded.append(True)
     monkeypatch.setattr(main.engine.speaker, "say", spoken.append)
+    monkeypatch.setattr(power, "unload_models", unload)
+    monkeypatch.setattr(power, "_greeted", False)
     client.post("/api/v1/system/stop")
-    assert client.get("/api/v1/settings").json()["mode"] == "normal"
+    assert client.get("/api/v1/settings").json()["mode"] == "normal" and unloaded
+    assert client.post("/api/v1/chat", json={"text": "hello"}).status_code == 409
+    assert client.post("/api/v1/voice", json={"mode": "conversation"}).status_code == 409
     client.post("/api/v1/system/resume")
     assert client.get("/api/v1/settings").json()["mode"] == "hacker"
-    assert spoken == ["Normal mode activated, Chief.", "Hacker mode activated, Chief."]
+    assert client.post("/api/v1/chat", json={"text": "hello"}).status_code == 200
+    client.post("/api/v1/system/stop")
+    client.post("/api/v1/system/resume")
+    assert "sleep" in spoken[0] and "online" in spoken[1]
+    assert spoken[3] == "Hacker mode activated, Chief."  # the greeting comes once per launch
+
+
+def test_every_launch_starts_asleep():
+    from app.core import power
+    power.start_asleep()
+    assert gateway.stopped
 
 
 def test_stop_blocks_tools_until_resumed(client, monkeypatch):

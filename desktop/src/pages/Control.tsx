@@ -34,7 +34,7 @@ export function Voice() {
           <label>Speed<input type="range" className="mt-1 block w-full" min={90} max={320} step={5} defaultValue={settings.voice_rate ?? 185} onPointerUp={(e) => save({ voice_rate: Number(e.currentTarget.value) })} onKeyUp={(e) => save({ voice_rate: Number(e.currentTarget.value) })} /></label>
           <label>Volume<input type="range" className="mt-1 block w-full" min={0} max={1} step={0.05} defaultValue={settings.voice_volume ?? 1} onPointerUp={(e) => save({ voice_volume: Number(e.currentTarget.value) })} onKeyUp={(e) => save({ voice_volume: Number(e.currentTarget.value) })} /></label>
         </div>
-        <Toggle label="Greet me when I open the app" checked={settings.greeting ?? true} onChange={(greeting) => save({ greeting })} />
+        <Toggle label="Greet me when I wake you" checked={settings.greeting ?? true} onChange={(greeting) => save({ greeting })} />
         <Toggle label="Let me interrupt by talking" hint="Use headphones, or I may hear my own voice." checked={!!settings.barge_in} onChange={(barge_in) => save({ barge_in })} />
         <div className="mt-2 flex gap-2">
           <Button onClick={() => attempt(() => api('voice/speak', 'POST', { text: "Hey Chief! I'm right here. What are we creating today?" }))}>Test English</Button>
@@ -136,7 +136,7 @@ export function Automation() {
           onChange={(enabled) => attempt(async () => { await api('system/startup', 'POST', { enabled, app_path: enabled ? await appPath() : '' }); await sync() })} />
         <Toggle label='Listen for "Hey Cyber Cat"' hint="Keeps the microphone on while enabled." checked={voice.mode === 'wake'}
           onChange={(on) => attempt(async () => useStore.setState({ voice: await api('voice', 'POST', { mode: on ? 'wake' : 'off' }) }))} />
-        <Toggle label="Pause CY3ER CAT" hint="Blocks every tool until you resume." checked={stopped} onChange={(on) => attempt(() => api(on ? 'system/stop' : 'system/resume', 'POST'))} />
+        <Toggle label="Sleep" hint="Turns off the microphone, chat and every tool until you press Resume." checked={stopped} onChange={(on) => attempt(() => api(on ? 'system/stop' : 'system/resume', 'POST'))} />
         <p className="dim mt-2 text-sm">Closing the window keeps me running in the menu bar or tray. Choose Quit there to shut down fully.</p>
       </Panel>
       <Panel title="When I ask first">

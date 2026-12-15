@@ -52,3 +52,5 @@ Choices:
   bright vowels widen it, and "s" sounds keep the teeth together. The whole track is sent once and played locally, in time.
 - The cat greets Chief aloud when the app opens. Settings under Voice can turn it off.
 - Home shows only the cat and microphone. Typing, replies and history are under Chat.
+
+- STOP is now a full sleep (tools, chat, microphone off, model unloaded). Every launch starts asleep; the greeting moved to the first Resume.

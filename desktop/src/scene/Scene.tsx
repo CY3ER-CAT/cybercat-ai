@@ -14,12 +14,12 @@ export const LOOK: Record<CoreState, { color: string; energy: number; spin: numb
   speaking: { color: '#35c8ff', energy: 0.4, spin: 0.5, ears: 0, pupil: 0.32, power: 1.15 },
   working: { color: '#19d3c5', energy: 0.65, spin: 1.1, ears: 0.1, pupil: 0.3, power: 1.1 },
   approval: { color: '#ffab2e', energy: 0.35, spin: 0.25, ears: -0.4, pupil: 0.7, power: 1.1 },
-  error: { color: '#ff3b5c', energy: 0.1, spin: 0.05, ears: 1, pupil: 0.15, power: 0.95 },
+  error: { color: '#1d9bff', energy: 0, spin: 0, ears: 0.35, pupil: 0.24, power: 0.5 }, // asleep
   offline: { color: '#57708a', energy: 0, spin: 0.02, ears: 0.7, pupil: 0.3, power: 0.45 },
 }
 
 /** Only states that need attention recolour the scene. Recolouring on every step of a reply looked like flashing. */
-const steady = (state: CoreState): CoreState => (['approval', 'offline'].includes(state) ? state : 'idle')
+const steady = (state: CoreState): CoreState => (['approval', 'error', 'offline'].includes(state) ? state : 'idle')
 
 /** Chief's chosen mode restyles the calm state; warnings always keep their own colour. */
 const CHARACTER: Record<Mode, { spin: number; ears: number; pupil: number }> = {
@@ -72,10 +72,12 @@ function Cat({ u, animate }: { u: Uniforms; animate: boolean }) {
   useFrame((_, delta) => {
     const g = group.current!
     const t = u.uTime.value
+    const asleep = useStore.getState().stopped
     const thinking = animate && coreState(useStore.getState()) === 'thinking'
     if (!animate) return void whisker.current?.color.copy(u.uColor.value)
-    g.rotation.y = damp(g.rotation.y, pointer.x * 0.5 + Math.sin(t * 0.35) * 0.07, 4, delta)
-    g.rotation.x = damp(g.rotation.x, -pointer.y * 0.22 + (thinking ? -0.12 : 0), 4, delta)
+    const look = asleep ? 0 : 1 // a sleeping cat ignores the mouse and lets its head hang
+    g.rotation.y = damp(g.rotation.y, pointer.x * 0.5 * look + Math.sin(t * 0.35) * 0.07, 4, delta)
+    g.rotation.x = damp(g.rotation.x, (asleep ? 0.2 : -pointer.y * 0.22) + (thinking ? -0.12 : 0), 4, delta)
     g.rotation.z = damp(g.rotation.z, thinking ? 0.12 : Math.sin(t * 0.5) * 0.025, 3, delta)
     g.position.y = Math.sin(t * 0.9) * 0.05
     whisker.current?.color.copy(u.uColor.value)
@@ -234,7 +236,7 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
     u.uEars.value = damp(u.uEars.value, face.ears, 3, delta)
     u.uPupil.value = damp(u.uPupil.value, face.pupil, 5, delta)
     u.uLook.value.set(pointer.x, pointer.y)
-    u.uOpen.value = damp(u.uOpen.value, current === 'offline' ? 0.25 : 1, 30, delta)
+    u.uOpen.value = damp(u.uOpen.value, current === 'offline' ? 0.25 : current === 'error' ? 0.05 : 1, animate ? 5 : 30, delta)
 
     const shot = SHOT[view]
     // Narrow windows need more distance to fit the head.

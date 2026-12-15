@@ -23,7 +23,8 @@ export const stopReply = () => {
 }
 
 export function MicButton({ large = false }: { large?: boolean }) {
-  const { voice, online, attempt, conversation } = useStore()
+  const { voice, online: connected, stopped, attempt, conversation } = useStore()
+  const online = connected && !stopped
   const on = voice.mode !== 'off'
   const label = on ? 'Turn microphone off' : 'Talk to CY3ER CAT'
   return (
@@ -35,10 +36,11 @@ export function MicButton({ large = false }: { large?: boolean }) {
 }
 
 export function Composer() {
-  const { compact, busy, voice, online, send, notify } = useStore()
+  const { compact, busy, voice, online: connected, stopped, send, notify } = useStore()
   const [text, setText] = useState('')
   const [model, setModel] = useState('auto')
   const [files, setFiles] = useState<{ name: string; image?: string; text?: string }[]>([])
+  const online = connected && !stopped
   const picker = useRef<HTMLInputElement>(null)
   const { data: models } = useData<any[]>('models', [])
 
@@ -80,7 +82,7 @@ export function Composer() {
         <MicButton />
         <textarea
           className="min-h-12 max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-3 text-base outline-none" rows={1} value={text} aria-label="Message"
-          placeholder={!online ? 'Waking up...' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : talking ? 'Listening...' : compact ? 'Ask me anything' : 'Ask me anything, in English or Tamil'} disabled={!online}
+          placeholder={stopped ? 'Asleep. Press Resume to wake me' : !online ? 'Waking up...' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : talking ? 'Listening...' : compact ? 'Ask me anything' : 'Ask me anything, in English or Tamil'} disabled={!online}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() }

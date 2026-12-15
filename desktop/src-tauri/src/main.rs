@@ -15,7 +15,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, LogicalSize, Manager, RunEvent, WebviewWindow, WindowEvent,
+    AppHandle, LogicalSize, Manager, RunEvent, WebviewWindow, WindowEvent,
 };
 
 const PORT: u16 = 8737;
@@ -160,7 +160,6 @@ fn show(app: &AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
-        let _ = window.emit("opened", ());
     }
 }
 

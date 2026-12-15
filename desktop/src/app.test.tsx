@@ -80,10 +80,15 @@ test('home shows no chat until Chat is opened, even during a conversation', asyn
   expect(screen.getByLabelText('Message')).toBeTruthy()
 })
 
-test('opening the app asks for one spoken greeting', async () => {
+test('asleep, only Resume works; pressing it wakes the cat', async () => {
+  replies.system = { ...system, stopped: true }
   render(<App />)
-  await screen.findByText(/CPU 5%/)
-  expect(api.mock.calls.filter(([path]) => path === 'voice/greet')).toHaveLength(1)
+  await userEvent.click(await screen.findByRole('button', { name: 'Wake CY3ER CAT' }))
+  expect(api).toHaveBeenCalledWith('system/resume', 'POST')
+  expect(screen.queryByRole('button', { name: 'Talk to CY3ER CAT' })).toBeNull()
+  useStore.setState({ page: 'chats' })
+  expect((await screen.findByLabelText('Message') as HTMLTextAreaElement).disabled).toBe(true)
+  replies.system = system
 })
 
 test('mouth plays its shapes in time and rests closed', () => {

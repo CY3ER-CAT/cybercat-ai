@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from app.agents import orchestrator
-from app.core import modes
+from app.core import power
 from app.core.config import data_dir
 from app.core.events import bus
 from app.database.models import (
@@ -219,6 +219,8 @@ def owned(conversation_id: str, device: RemoteDevice) -> None:
 
 @app.post("/chat")
 async def chat(body: ChatBody, device: RemoteDevice = Depends(session)) -> dict:
+    if gateway.stopped:
+        raise HTTPException(409, "Asleep. Press Resume on the computer.")
     if body.conversation_id:
         owned(body.conversation_id, device)
     conversation_id = body.conversation_id
@@ -270,8 +272,7 @@ async def decide(approval_id: str, body: DecisionBody, device: RemoteDevice = De
 @app.post("/stop")
 async def stop(device: RemoteDevice = Depends(session)) -> dict:
     """Any paired device may stop everything. Resuming needs the computer itself."""
-    gateway.stop(device.id)
-    modes.activate("normal", speak=False)
+    await power.sleep(device.id)
     return {"stopped": True}
 
 

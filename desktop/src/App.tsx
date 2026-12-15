@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronDown, Maximize, PictureInPicture2, SquarePen } from 'lucide-react'
-import { type ComponentType, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { api, listen } from './api'
 import { ApprovalDialog } from './components/ApprovalDialog'
 import { Button } from './components/ui'
@@ -7,7 +7,7 @@ import { ChatHistory, ChatRoom } from './pages/Chat'
 import { Automation, Computer, Memory, Remote, Settings, Voice } from './pages/Control'
 import { Home } from './pages/Home'
 import { Agents, History, Projects, Research, Security, Studio } from './pages/Work'
-import { onOpened, setCompact, toggleFullscreen } from './shell'
+import { setCompact, toggleFullscreen } from './shell'
 import { coreState, type CoreState, useStore } from './store'
 
 const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene })))
@@ -23,7 +23,7 @@ const PLACES: Record<string, { title: string; tabs: [string, ComponentType<{ onO
 }
 const LABEL: Record<CoreState, string> = {
   idle: 'Ready, Chief', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', working: 'Working',
-  approval: 'I need your approval', error: 'Stopped. Press Resume to continue', offline: 'Waking up',
+  approval: 'I need your approval', error: 'Asleep. Press Resume to wake me', offline: 'Waking up',
 }
 
 function Place({ id }: { id: string }) {
@@ -60,8 +60,6 @@ function Status() {
   )
 }
 
-const greet = () => void api('voice/greet', 'POST').catch(() => {})
-
 export function App() {
   const s = useStore()
   const { online, page, go, compact, toast, settings, handle, sync, attempt, stopped, voice, activity } = s
@@ -70,13 +68,6 @@ export function App() {
     useStore.setState(up ? { online: true } : { online: false, busy: false, approvals: [] })
     if (up) void sync().catch(() => {})
   }), [handle, sync])
-  const greeted = useRef(false)
-  useEffect(() => {
-    if (!online || greeted.current) return
-    greeted.current = true // once per opening, not on every reconnect
-    greet()
-    onOpened(greet)
-  }, [online])
   useEffect(() => {
     if (!online) return
     const timer = setInterval(() => { if (!document.hidden) api('system').then((system) => useStore.setState({ system, stopped: system.stopped }), () => {}) }, 5000)

@@ -9,7 +9,8 @@ Settings: models, agents, security
 If the 3D is too heavy, choose Still 3D or Low resource in Settings.
 
 ## Cat modes
-The cat switches by itself: STOP means Normal mode, Resume means Hacker mode, and it says so aloud. You can also type or say
+The cat switches by itself: STOP means Normal mode and sleep, Resume means Hacker mode and awake, and it says so
+aloud. It always opens asleep. Asleep, the microphone, chat and tools are off and the AI model is unloaded. You can also type or say
 "hacker mode", "monster mode" or "normal mode". Modes change only how the cat looks.
 
 ## Voice

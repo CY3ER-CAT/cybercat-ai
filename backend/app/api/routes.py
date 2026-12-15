@@ -13,7 +13,7 @@ from app.agents.specs import AGENTS
 from app.agents.tools import utc
 from app.computer.adapters import Unsupported, adapter
 from app.computer.tools import system_status
-from app.core import modes, service
+from app.core import modes, power, service
 from app.core.config import VERSION
 from app.database import models as m
 from app.database.session import backup, db, get_pref, set_pref
@@ -24,7 +24,6 @@ from app.remote.service import addresses, approve_device, pairing, remote, revok
 from app.security import audit, paths, secrets
 from app.security.gateway import Context, Denied, gateway
 from app.voice.engine import engine, microphones, system_voices
-from app.voice.greeting import greet
 
 api = APIRouter(prefix="/api/v1")
 
@@ -58,6 +57,11 @@ def rows(model, *where, limit: int = 100, exclude: tuple = (), order=None) -> li
         return [r.as_dict(*exclude) for r in s.scalars(query)]
 
 
+def awake() -> None:
+    if gateway.stopped:
+        raise HTTPException(409, "I'm asleep, Chief. Press Resume to wake me.")
+
+
 # --- chat ---
 class ChatBody(BaseModel):
     text: str = Field(min_length=1, max_length=50_000)
@@ -77,6 +81,7 @@ def conversations():
 
 @api.post("/chat")
 async def chat(body: ChatBody):
+    awake()
     if body.agent and body.agent not in AGENTS:
         raise HTTPException(422, "Unknown agent")
     conversation_id = body.conversation_id
@@ -429,6 +434,7 @@ async def voice_mode(body: VoiceBody):
     if body.mode == "off":
         await engine.stop()
     else:
+        awake()
         await engine.start(body.mode, body.conversation_id)
     return engine.status()
 
@@ -438,11 +444,6 @@ async def mute(body: dict):
     engine.muted = bool(body.get("muted"))
     audit.record("microphone.muted", muted=engine.muted)
     return engine.status()
-
-
-@api.post("/voice/greet")
-async def say_hello():
-    return {"text": greet()}
 
 
 @api.post("/voice/interrupt")
@@ -546,18 +547,13 @@ def system():
 
 @api.post("/system/stop")
 async def stop():
-    gateway.stop()
-    engine.interrupt()
-    for conversation_id in list(orchestrator.active):
-        orchestrator.cancel(conversation_id)
-    modes.activate("normal")  # last, so nothing can delay the stop itself
+    await power.sleep()
     return {"stopped": True}
 
 
 @api.post("/system/resume")
 async def resume():
-    gateway.resume()
-    modes.activate("hacker")
+    power.wake()
     return {"stopped": False}
 
 

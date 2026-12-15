@@ -15,6 +15,7 @@ from sqlalchemy import select, update
 from app.agents import tools as agent_tools
 from app.api.routes import api
 from app.computer import tools as computer_tools
+from app.core import power
 from app.core.config import VERSION, local_token, port
 from app.core.events import bus
 from app.database.models import AgentTask, ApprovalRequest, Notification, ProjectTask, now
@@ -60,7 +61,10 @@ async def lifespan(app: FastAPI):
     local_token()  # the desktop app reads this file as soon as /health answers
     init_db()
     router.seed()
-    gateway.restore()
+    if getattr(app.state, "start_asleep", False):
+        power.start_asleep()
+    else:
+        gateway.restore()
     if not gateway.tools:
         register_tools()
     with db() as s:  # anything still open belonged to a previous run
@@ -160,7 +164,7 @@ def main() -> None:
         if probe.connect_ex(("127.0.0.1", port())) == 0:
             raise SystemExit(f"Port {port()} is in use. CY3ER CAT is probably already running.")
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port(), log_level="warning"))
-    app.state.parent, app.state.server = args.parent, server
+    app.state.parent, app.state.server, app.state.start_asleep = args.parent, server, True
     server.run()
 
 
