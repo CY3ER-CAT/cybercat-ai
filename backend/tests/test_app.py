@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import sys
 
 import httpx
 import numpy as np
@@ -74,6 +75,7 @@ def conversation() -> str:
 
 
 # --- orchestration ---
+@pytest.mark.skipif(sys.platform != "darwin", reason="running code needs approval where there is no sandbox")
 async def test_agent_uses_tools_and_reports(ai, ws):
     fake = ai([call("write_file", path="hi.py", content="print('meow')")],
               [call("run_command", command=["python3", "hi.py"], cwd=str(ws))], [("text", "Done, Chief.")])

@@ -30,3 +30,9 @@ Choices:
 - Microphone level no longer passes through interface state, which had been redrawing the page about 10 times a second.
 - A second copy of the backend now exits before touching the shared database.
 - `phonemizer` and `espeak-ng` are GPL-3.0, which matters when choosing this project's licence.
+
+## 2026-12-15: steady screen during replies
+- In still mode the scene recoloured on every thinking, working and speaking change, which looked like flashing. Only approval,
+  stopped and offline recolour it now.
+- Connection drops under 4 seconds are no longer shown, and a reconnect no longer clears the open conversation.
+- Repository renamed to `cybercat-ai`. The app itself is still called CY3ER CAT.

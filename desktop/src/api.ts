@@ -37,18 +37,22 @@ export function listen(onEvent: (event: any) => void, onState: (online: boolean)
   let socket: WebSocket
   let closed = false
   let timer = 0
+  let lost = 0
   const open = async () => {
     await connect().catch(() => {})
     if (closed) return
     socket = new WebSocket(base.replace('http', 'ws') + '/ws')
     socket.onopen = () => {
       socket.send(token)
+      clearTimeout(lost)
+      lost = 0
       onState(true)
     }
     socket.onmessage = (message) => onEvent(JSON.parse(message.data))
     socket.onclose = () => {
       if (closed) return
-      onState(false)
+      // Short drops reconnect by themselves; only report one that lasts.
+      if (!lost) lost = window.setTimeout(() => onState(false), 4000)
       timer = window.setTimeout(open, 1500)
     }
   }
@@ -56,6 +60,7 @@ export function listen(onEvent: (event: any) => void, onState: (online: boolean)
   return () => {
     closed = true
     clearTimeout(timer)
+    clearTimeout(lost)
     socket?.close()
   }
 }

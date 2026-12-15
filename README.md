@@ -1,4 +1,4 @@
-# CY3ER CAT
+# CyberCat AI
 
 A personal AI assistant that runs on your own computer. It chats and talks in English and Tamil, writes and tests code,
 researches the web, remembers what you tell it, and operates your desktop. It asks before anything risky.

@@ -18,6 +18,9 @@ export const LOOK: Record<CoreState, { color: string; energy: number; spin: numb
   offline: { color: '#57708a', energy: 0, spin: 0.02, ears: 0.7, pupil: 0.3, power: 0.45 },
 }
 
+/** In still mode only the states that need attention recolour the scene; the rest are shown as text. */
+const steady = (state: CoreState): CoreState => (['approval', 'error', 'offline'].includes(state) ? state : 'idle')
+
 const pointer = { x: 0, y: 0 }
 const damp = THREE.MathUtils.damp
 
@@ -32,7 +35,7 @@ function useShader(source: { vertex: string; fragment: string }, u: Uniforms, op
   return material
 }
 
-function Cat({ u }: { u: Uniforms }) {
+function Cat({ u, animate }: { u: Uniforms; animate: boolean }) {
   const group = useRef<THREE.Group>(null)
   const solid = useMemo(() => catHead(56), [])
   const cloud = useMemo(() => {
@@ -60,7 +63,8 @@ function Cat({ u }: { u: Uniforms }) {
   useFrame((_, delta) => {
     const g = group.current!
     const t = u.uTime.value
-    const thinking = coreState(useStore.getState()) === 'thinking'
+    const thinking = animate && coreState(useStore.getState()) === 'thinking'
+    if (!animate) return void whisker.current?.color.copy(u.uColor.value)
     g.rotation.y = damp(g.rotation.y, pointer.x * 0.5 + Math.sin(t * 0.35) * 0.07, 4, delta)
     g.rotation.x = damp(g.rotation.x, -pointer.y * 0.22 + (thinking ? -0.12 : 0), 4, delta)
     g.rotation.z = damp(g.rotation.z, thinking ? 0.12 : Math.sin(t * 0.5) * 0.025, 3, delta)
@@ -162,7 +166,7 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
   const target = useMemo(() => new THREE.Color(), [])
   const aim = useRef(new THREE.Vector3(SHOT[view].x, SHOT[view].aim, 0))
   const blink = useRef(3)
-  const state = useStore(coreState)
+  const state = useStore((s) => (animate ? coreState(s) : steady(coreState(s))))
 
   useEffect(() => {
     if (!animate) return void invalidate()
@@ -180,23 +184,24 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
 
   useFrame((_, raw) => {
     const s = useStore.getState()
-    const look = LOOK[coreState(s)]
+    const current = animate ? coreState(s) : steady(coreState(s))
+    const look = LOOK[current]
     const delta = animate ? Math.min(raw, 0.05) : 100 // still mode jumps straight to the final pose
     if (animate) u.uTime.value += delta
     u.uColor.value.lerp(target.set(look.color), 1 - Math.exp(-delta * 4))
-    const heard = s.voice.microphone_active ? Math.min(sound.mic * 4, 0.25) : 0
+    const heard = animate && s.voice.microphone_active ? Math.min(sound.mic * 4, 0.25) : 0
     u.uEnergy.value = damp(u.uEnergy.value, look.energy + heard, 2.5, delta)
     // Advance by speed instead of multiplying time by energy, which would make the waves jump.
     if (animate) u.uFlow.value += delta * (0.5 + u.uEnergy.value * 0.8)
     u.uPower.value = damp(u.uPower.value, look.power, 3, delta)
-    u.uMouth.value = damp(u.uMouth.value, s.voice.speaking ? Math.min(sound.speech * 5, 1) : 0, 22, delta)
+    u.uMouth.value = damp(u.uMouth.value, animate && s.voice.speaking ? Math.min(sound.speech * 5, 1) : 0, 22, delta)
     const twitch = animate && Math.sin(u.uTime.value * 0.7) > 0.985 ? Math.sin(u.uTime.value * 40) * 0.5 : 0
     u.uEars.value = damp(u.uEars.value, look.ears + twitch, 8, delta)
     u.uPupil.value = damp(u.uPupil.value, look.pupil, 5, delta)
     u.uLook.value.set(pointer.x, pointer.y)
     blink.current -= animate ? delta : 0
     if (blink.current < -0.16) blink.current = 2.5 + Math.random() * 4
-    const open = coreState(s) === 'offline' ? 0.25 : blink.current < 0 ? 0.04 : 1
+    const open = current === 'offline' ? 0.25 : blink.current < 0 ? 0.04 : 1
     u.uOpen.value = damp(u.uOpen.value, open, 30, delta)
 
     const shot = SHOT[view]
@@ -244,7 +249,7 @@ export function Scene({ view }: { view: View }) {
         <Safe fallback={<FlatCat />}>
           <Canvas frameloop="demand" dpr={[1, 1.5]} camera={{ position: [0, 0.4, 11], fov: 38 }} gl={{ antialias: false, powerPreference: 'high-performance' }}>
             <color attach="background" args={['#02050b']} /><fog attach="fog" args={['#02050b', 9, 20]} />
-            <Director u={u} view={view} animate={animate} /><Cat u={u} /><Machine u={u} />
+            <Director u={u} view={view} animate={animate} /><Cat u={u} animate={animate} /><Machine u={u} />
             <EffectComposer multisampling={4}><Bloom intensity={0.75} luminanceThreshold={0.28} luminanceSmoothing={0.4} mipmapBlur radius={0.7} /><Vignette offset={0.25} darkness={0.75} /></EffectComposer>
           </Canvas>
         </Safe>

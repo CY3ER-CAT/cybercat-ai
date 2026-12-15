@@ -92,3 +92,13 @@ test('the core shows the most important state first', () => {
   expect(coreState({ ...base, approvals: [approval], stopped: true })).toBe('error')
   expect(coreState({ ...base, online: false })).toBe('offline')
 })
+
+test('reloading the open conversation never blanks it', async () => {
+  const message = { id: 'm', conversation_id: 'c1', role: 'assistant' as const, content: 'Hi', meta: {} }
+  useStore.setState({ conversation: 'c1', messages: [message] })
+  api.mockResolvedValue({ messages: [message], busy: false })
+  const loading = useStore.getState().open('c1')
+  expect(useStore.getState().messages).toHaveLength(1)
+  await loading
+  expect(useStore.getState().messages).toHaveLength(1)
+})

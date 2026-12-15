@@ -69,7 +69,8 @@ export const useStore = create<State>((set, get) => ({
   },
 
   open: async (id) => {
-    set({ conversation: id, messages: [], stream: '', busy: false, activity: null })
+    // Reloading the same conversation keeps it on screen until the fresh copy arrives.
+    if (id !== get().conversation) set({ conversation: id, messages: [], stream: '', busy: false, activity: null })
     if (!id) return
     const data = await api(`chat/${id}`)
     if (get().conversation === id) set({ messages: data.messages, busy: data.busy })

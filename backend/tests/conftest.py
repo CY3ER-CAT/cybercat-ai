@@ -11,6 +11,7 @@ def home(tmp_path, monkeypatch):
     root = tmp_path / "home"
     root.mkdir()
     monkeypatch.setenv("HOME", str(root))
+    monkeypatch.setenv("USERPROFILE", str(root))  # Windows
     monkeypatch.setenv("CY3ER_HOME", str(tmp_path / "data"))
     session.init_db()
     gateway.tools.clear()
