@@ -82,7 +82,7 @@ export function App() {
   const resize = (value: boolean) => attempt(async () => { await setCompact(value); useStore.setState({ compact: value, page: 'home' }) })
   const place = !compact && page in PLACES
   return (
-    <div className="relative h-full overflow-hidden" data-motion={settings.motion ?? 'full'}>
+    <div className="relative h-full overflow-hidden" data-motion={settings.motion ?? 'reduced'}>
       <Suspense><Scene view={compact ? 'compact' : place ? 'panel' : talking ? 'talk' : 'home'} /></Suspense>
 
       {place ? <Place key={page} id={page} /> : (

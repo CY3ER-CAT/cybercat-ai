@@ -106,6 +106,17 @@ def health() -> dict:
     return {"app": "cy3er-cat", "version": VERSION}
 
 
+windows: set[WebSocket] = set()
+_closing: set[asyncio.Task] = set()
+
+
+async def mic_off_when_unattended(delay: float = 8) -> None:
+    """With no window connected nothing shows that the microphone is on, so turn it off."""
+    await asyncio.sleep(delay)
+    if not windows and engine.mode != "off":
+        await engine.stop()
+
+
 @app.websocket("/ws")
 async def events(socket: WebSocket) -> None:
     if socket.headers.get("origin") not in {None, *ORIGINS}:
@@ -124,6 +135,7 @@ async def events(socket: WebSocket) -> None:
             while True:
                 await socket.send_json(await queue.get())
         sender = asyncio.create_task(send())
+        windows.add(socket)
         try:
             while True:
                 await socket.receive_text()
@@ -131,6 +143,11 @@ async def events(socket: WebSocket) -> None:
             pass
         finally:
             sender.cancel()
+            windows.discard(socket)
+            if not windows:
+                task = asyncio.create_task(mic_off_when_unattended())
+                _closing.add(task)
+                task.add_done_callback(_closing.discard)
 
 
 def main() -> None:

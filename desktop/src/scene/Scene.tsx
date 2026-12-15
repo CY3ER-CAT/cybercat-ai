@@ -226,7 +226,7 @@ function FlatCat() {
 }
 
 export function Scene({ view }: { view: View }) {
-  const motion = useStore((s) => s.settings.motion ?? 'full')
+  const motion = useStore((s) => s.settings.motion ?? 'reduced')
   const animate = motion === 'full' && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const u = useMemo<Uniforms>(() => ({
     uTime: { value: 1 }, uFlow: { value: 1 }, uMouth: { value: 0 }, uEars: { value: 0 }, uEnergy: { value: 0 }, uPower: { value: 0 }, uOpen: { value: 0 }, uPupil: { value: 0.4 },

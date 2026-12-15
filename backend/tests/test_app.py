@@ -249,6 +249,21 @@ async def test_interrupting_drops_prepared_speech(monkeypatch):
     assert played == ["one", "new"] and not speaker.speaking
 
 
+async def test_microphone_turns_off_when_no_window_is_open(monkeypatch):
+    stopped = []
+
+    async def stop():
+        stopped.append(True)
+    monkeypatch.setattr(main.engine, "stop", stop)
+    monkeypatch.setattr(main.engine, "mode", "conversation")
+    main.windows.add("window")
+    await main.mic_off_when_unattended(0)
+    assert not stopped
+    main.windows.clear()
+    await main.mic_off_when_unattended(0)
+    assert stopped
+
+
 # --- desktop API ---
 @pytest.fixture
 def client(ai, monkeypatch):
