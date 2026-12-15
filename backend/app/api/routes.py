@@ -544,12 +544,14 @@ async def stop():
     engine.interrupt()
     for conversation_id in list(orchestrator.active):
         orchestrator.cancel(conversation_id)
+    modes.activate("normal")  # last, so nothing can delay the stop itself
     return {"stopped": True}
 
 
 @api.post("/system/resume")
 async def resume():
     gateway.resume()
+    modes.activate("hacker")
     return {"stopped": False}
 
 
@@ -566,15 +568,6 @@ def startup(body: StartupBody):
 @api.get("/system/notifications")
 def notifications():
     return rows(m.Notification, limit=50)
-
-
-class ModeBody(BaseModel):
-    mode: Literal["normal", "hacker", "monster"]
-
-
-@api.post("/settings/mode")
-async def set_mode(body: ModeBody):
-    return {"message": modes.activate(body.mode)}
 
 
 @api.get("/settings")

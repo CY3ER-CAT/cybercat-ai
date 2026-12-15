@@ -15,7 +15,7 @@ from sqlalchemy import update
 
 from app.core.events import bus
 from app.database.models import ApprovalRequest, ToolExecution, now
-from app.database.session import db
+from app.database.session import db, get_pref, set_pref
 from app.security import audit
 from app.security.secrets import redact
 
@@ -195,11 +195,17 @@ class Gateway:
                 future.set_result("cancelled")
         for task in list(self._running):
             task.cancel()
+        set_pref("stopped", True)
         audit.record("emergency.stop", actor)
         bus.publish("stopped", value=True)
 
+    def restore(self) -> None:
+        """A stop holds across restarts until someone resumes at the computer."""
+        self.stopped = bool(get_pref("stopped", False))
+
     def resume(self) -> None:
         self.stopped = False
+        set_pref("stopped", False)
         audit.record("emergency.resume")
         bus.publish("stopped", value=False)
 

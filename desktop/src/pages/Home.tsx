@@ -2,7 +2,7 @@ import { Brain, Check, Hammer, MessageSquare, Mic, Monitor, Settings } from 'luc
 import { type ComponentType, useState } from 'react'
 import { api } from '../api'
 import { Button, Panel, useData } from '../components/ui'
-import { type Mode, MODES, useStore } from '../store'
+import { useStore } from '../store'
 import { Transcript } from './Chat'
 
 type Entry = [page: string, title: string, hint: string, icon: ComponentType<{ size?: number }>]
@@ -66,19 +66,6 @@ function Setup() {
           </div>
         ))}
       </Panel>
-    </div>
-  )
-}
-
-export function ModeSwitch() {
-  const { settings, attempt, online } = useStore()
-  const active = settings.mode ?? 'normal'
-  return (
-    <div role="radiogroup" aria-label="Cat mode" className="modes">
-      {(Object.keys(MODES) as Mode[]).map((mode) => (
-        <button key={mode} role="radio" aria-checked={mode === active} disabled={!online} style={{ '--mode': MODES[mode] } as React.CSSProperties}
-          onClick={() => attempt(() => api('settings/mode', 'POST', { mode }))}><span />{mode[0].toUpperCase() + mode.slice(1)}</button>
-      ))}
     </div>
   )
 }

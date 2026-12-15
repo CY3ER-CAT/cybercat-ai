@@ -60,6 +60,7 @@ async def lifespan(app: FastAPI):
     local_token()  # the desktop app reads this file as soon as /health answers
     init_db()
     router.seed()
+    gateway.restore()
     if not gateway.tools:
         register_tools()
     with db() as s:  # anything still open belonged to a previous run

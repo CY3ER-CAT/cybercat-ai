@@ -9,7 +9,8 @@ Settings: models, agents, security
 If the 3D is too heavy, choose Still 3D or Low resource in Settings.
 
 ## Cat modes
-Use the buttons at the top, or type or say "hacker mode", "monster mode" or "normal mode". Modes change only how the cat looks.
+The cat switches by itself: STOP means Normal mode, Resume means Hacker mode, and it says so aloud. You can also type or say
+"hacker mode", "monster mode" or "normal mode". Modes change only how the cat looks.
 
 ## Voice
 Open Voice. "Start talking" holds a conversation; "Wait for Hey Cyber Cat" listens for the wake phrase. The first

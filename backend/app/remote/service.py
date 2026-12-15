@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from app.agents import orchestrator
+from app.core import modes
 from app.core.config import data_dir
 from app.core.events import bus
 from app.database.models import (
@@ -270,6 +271,7 @@ async def decide(approval_id: str, body: DecisionBody, device: RemoteDevice = De
 async def stop(device: RemoteDevice = Depends(session)) -> dict:
     """Any paired device may stop everything. Resuming needs the computer itself."""
     gateway.stop(device.id)
+    modes.activate("normal", speak=False)
     return {"stopped": True}
 
 

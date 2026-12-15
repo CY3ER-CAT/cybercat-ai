@@ -19,7 +19,7 @@ export const LOOK: Record<CoreState, { color: string; energy: number; spin: numb
 }
 
 /** Only states that need attention recolour the scene. Recolouring on every step of a reply looked like flashing. */
-const steady = (state: CoreState): CoreState => (['approval', 'error', 'offline'].includes(state) ? state : 'idle')
+const steady = (state: CoreState): CoreState => (['approval', 'offline'].includes(state) ? state : 'idle')
 
 /** Chief's chosen mode restyles the calm state; warnings always keep their own colour. */
 const CHARACTER: Record<Mode, { spin: number; ears: number; pupil: number }> = {

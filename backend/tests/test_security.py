@@ -106,6 +106,16 @@ async def test_emergency_stop_cancels_waiting_and_blocks_new(ws):
         await gateway.execute("list_files", {"path": "."}, Context())
 
 
+def test_stop_survives_a_restart():
+    gateway.stop()
+    gateway.stopped = False  # what a new process starts with
+    gateway.restore()
+    assert gateway.stopped
+    gateway.resume()
+    gateway.restore()
+    assert not gateway.stopped
+
+
 @pytest.mark.parametrize("argv,level", [
     (["git", "status"], 2), (["git", "push"], 4), (["git", "reset", "--hard"], 5), (["sudo", "ls"], 5),
     (["rm", "-rf", "x"], 5), (["bash", "-c", "ls"], 5), (["/bin/rm", "x"], 5), (["npm", "publish"], 4),

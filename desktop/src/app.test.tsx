@@ -103,11 +103,10 @@ test('reloading the open conversation never blanks it', async () => {
   expect(useStore.getState().messages).toHaveLength(1)
 })
 
-test('choosing a mode asks the service, which confirms and announces it', async () => {
+test('a mode announced by the service updates the cat', async () => {
   render(<App />)
-  await userEvent.click(await screen.findByRole('radio', { name: 'Hacker' }))
-  expect(api).toHaveBeenCalledWith('settings/mode', 'POST', { mode: 'hacker' })
+  await screen.findByText(/CPU 5%/)
   useStore.getState().handle({ type: 'mode', mode: 'hacker', text: 'Hacker mode activated, Chief.' })
   expect(await screen.findByText('Hacker mode activated, Chief.')).toBeTruthy()
-  expect(screen.getByRole('radio', { name: 'Hacker' }).getAttribute('aria-checked')).toBe('true')
+  expect(useStore.getState().settings.mode).toBe('hacker')
 })

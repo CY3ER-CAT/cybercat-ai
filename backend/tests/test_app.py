@@ -341,7 +341,18 @@ def test_project_registration_is_bounded(client, home):
     assert client.post("/api/v1/projects", json={"path": str(home)}).status_code == 403
 
 
-def test_stop_blocks_tools_until_resumed(client):
+def test_stop_means_normal_mode_and_resume_means_hacker_mode(client, monkeypatch):
+    spoken = []
+    monkeypatch.setattr(main.engine.speaker, "say", spoken.append)
+    client.post("/api/v1/system/stop")
+    assert client.get("/api/v1/settings").json()["mode"] == "normal"
+    client.post("/api/v1/system/resume")
+    assert client.get("/api/v1/settings").json()["mode"] == "hacker"
+    assert spoken == ["Normal mode activated, Chief.", "Hacker mode activated, Chief."]
+
+
+def test_stop_blocks_tools_until_resumed(client, monkeypatch):
+    monkeypatch.setattr(main.engine.speaker, "say", lambda _text: None)
     run = {"tool": "system_status"}
     assert client.post("/api/v1/computer/run", json=run).status_code == 200
     client.post("/api/v1/system/stop")

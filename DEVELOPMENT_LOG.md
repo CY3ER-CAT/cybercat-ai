@@ -45,3 +45,4 @@ Choices:
   The earlier entries describe real but smaller problems.
 - Normal, Hacker and Monster modes change colour and expression, and are announced aloud. They do not change permissions.
 - Removed the eye blink and ear twitch.
+- STOP now switches to Normal mode and Resume to Hacker mode, spoken aloud. STOP also survives a restart.
