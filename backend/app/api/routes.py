@@ -17,6 +17,7 @@ from app.core import modes, power, service
 from app.core.config import VERSION
 from app.database import models as m
 from app.database.session import backup, db, get_pref, set_pref
+from app.intelligence import claude_code
 from app.intelligence import router as ai
 from app.intelligence.providers import ProviderError
 from app.memory import service as memory
@@ -42,6 +43,7 @@ SETTINGS: dict[str, Any] = {
     "tts_engine": lambda v: v in {"system", "openai"}, "openai_voice": lambda v: isinstance(v, str) and v.isalnum(),
     "microphone": lambda v: v is None or isinstance(v, int),
     "mode": lambda v: v in modes.MODES, "greeting": lambda v: isinstance(v, bool),
+    "claude_model": lambda v: v in claude_code.MODELS,
     "wake_by_voice": lambda v: isinstance(v, bool),
     "skill_folders": lambda v: isinstance(v, list) and len(v) <= 10 and all(isinstance(f, str) and paths.inside_home(f) for f in v),
     "motion": lambda v: v in {"full", "reduced", "low"},
@@ -138,6 +140,27 @@ class ProviderBody(BaseModel):
 class NewProvider(BaseModel):
     name: str = Field(pattern=r"^[a-z0-9-]{2,30}$")
     base_url: str = Field(pattern=r"^https?://")
+
+
+class BrainBody(BaseModel):
+    brain: Literal["claude", "local"]
+
+
+@api.get("/brain")
+async def brain():
+    return {"brain": get_pref("brain", "local"), "claude": await claude_code.account()}
+
+
+@api.post("/brain")
+async def choose_brain(body: BrainBody):
+    """Claude means every question goes to Claude, through the user's own Claude Code sign-in."""
+    if body.brain == "claude":
+        await ai.build("claude").models()  # fails with instructions if Claude Code is missing or signed out
+        await power.unload_models()
+    set_pref("brain", body.brain)
+    audit.record("brain.changed", brain=body.brain)
+    power.ensure_ollama()
+    return await brain()
 
 
 class ModelBody(BaseModel):
@@ -588,7 +611,7 @@ def notifications():
 
 @api.get("/settings")
 def settings():
-    return {key: get_pref(key) for key in SETTINGS}
+    return {**{key: get_pref(key) for key in SETTINGS}, "brain": get_pref("brain", "local")}
 
 
 @api.patch("/settings")

@@ -15,6 +15,8 @@ DEFAULT_EMBED = "qwen3-embedding:0.6b"
 
 
 async def _embed(text: str) -> tuple[np.ndarray | None, str | None]:
+    if get_pref("brain") == "claude":
+        return None, None  # the local AI is switched off; memories are matched by words instead
     model = get_pref("embedding_model", DEFAULT_EMBED)
     try:
         vector = np.asarray((await router.build("ollama").embed(model, [text]))[0], dtype=np.float32)

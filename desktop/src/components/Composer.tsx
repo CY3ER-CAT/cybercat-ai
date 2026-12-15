@@ -50,6 +50,7 @@ export function Composer() {
   const online = connected && !stopped
   const picker = useRef<HTMLInputElement>(null)
   const { data: models } = useData<any[]>('models', [])
+  const claudeOnly = useStore((s) => s.settings.brain === 'claude')
 
   const submit = async () => {
     const message = [text.trim(), ...files.filter((f) => f.text).map((f) => `Attached file ${f.name}:\n\`\`\`\n${f.text}\n\`\`\``)].filter(Boolean).join('\n\n')
@@ -101,7 +102,7 @@ export function Composer() {
           ? <button className="dock-icon bg-[#6e1829]" aria-label="Stop response" title="Stop" onClick={stopReply}><Square size={20} /></button>
           : <button className="dock-icon dock-send" aria-label="Send" title="Send" onClick={submit} disabled={!online || (!text.trim() && !files.length)}><Send size={20} /></button>}
       </div>
-      {models.filter((m) => m.enabled && !m.name.includes('embed')).length > 1 && (
+      {!claudeOnly && models.filter((m) => m.enabled && !m.name.includes('embed')).length > 1 && (
         <label className="dim flex items-center justify-end gap-2 px-2 pt-1 text-sm">Model
           <select className="select" value={model} onChange={(e) => setModel(e.target.value)}>
             <option value="auto">Automatic</option>

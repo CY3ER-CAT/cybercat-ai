@@ -184,6 +184,28 @@ export function Memory() {
 
 const ROLES: [string, string][] = [['fast', 'Conversation'], ['coding', 'Programming'], ['reasoning', 'Planning'], ['research', 'Research'], ['voice', 'Voice'], ['tamil', 'Tamil'], ['vision', 'Images']]
 
+function Brain() {
+  const { attempt, settings } = useStore()
+  const { data, state, reload } = useData<any>('brain', { brain: 'local', claude: { signed_in: false, plan: null } })
+  const [busy, setBusy] = useState(false)
+  const used = useStore((s) => s.claudeUsed)
+  const choose = async (brain: string) => { setBusy(true); await attempt(async () => { await api('brain', 'POST', { brain }); await reload() }); setBusy(false) }
+  const claude = data.brain === 'claude'
+  return (
+    <Panel title="My brain">
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="AI brain">
+        <Button role="radio" aria-checked={claude} kind={claude ? 'primary' : 'normal'} disabled={busy || state !== 'ready'} onClick={() => choose('claude')}>Claude{data.claude.plan ? ` (${data.claude.plan})` : ''}</Button>
+        <Button role="radio" aria-checked={!claude} kind={claude ? 'normal' : 'primary'} disabled={busy || state !== 'ready'} onClick={() => choose('local')}>On this computer</Button>
+      </div>
+      <p className="dim mt-3 text-sm">{claude
+        ? 'Every question goes to Claude through Claude Code on this computer, using your own sign-in and your plan\'s limits. What I read for a job, such as files, is sent to Claude too.'
+        : data.claude.signed_in ? 'Questions are answered by the local model. Claude Code is signed in and ready if you want it.' : 'To use Claude, install Claude Code and run "claude auth login" in Terminal.'}</p>
+      {claude && <label className="mt-3 block">Model<select className="select ml-3" value={settings.claude_model ?? 'sonnet'} onChange={(e) => save({ claude_model: e.target.value })}><option value="sonnet">Sonnet (recommended)</option><option value="opus">Opus (strongest, uses your limit faster)</option><option value="haiku">Haiku (fastest)</option></select></label>}
+      {claude && used !== null && <p className="dim mt-3 text-sm">{Math.round(used * 100)}% of your current 5-hour Claude limit is used.</p>}
+    </Panel>
+  )
+}
+
 export function Settings() {
   const { attempt, settings } = useStore()
   const providers = useData<any[]>('providers', [])
@@ -196,6 +218,7 @@ export function Settings() {
   const usable = models.data.filter((m) => m.enabled && !m.name.includes('embed'))
   return (
     <>
+      <Brain />
       <Panel title="AI providers">
         <Toggle label="Allow cloud models" hint="When off, every conversation stays on this computer." checked={!!settings.allow_cloud} onChange={(allow_cloud) => save({ allow_cloud })} />
         {providers.data.map((p) => (

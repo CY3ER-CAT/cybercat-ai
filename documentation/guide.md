@@ -26,6 +26,11 @@ Open Voice. "Start talking" holds a conversation; "Wait for Hey Cyber Cat" liste
 use downloads a 480 MB speech model. The natural
 voices download once too (about 350 MB for English, 77 MB for Tamil) and then run on this computer. Pick one under Voice.
 
+## Using your Claude plan
+Install Claude Code, run `claude auth login`, then choose Claude under Settings > General > My brain. Everything then goes to Claude
+and counts toward your plan's limits. This is for your own use on your own computer, with your own sign-in. If you offer this app to
+other people, Anthropic's terms ask for API keys instead: see https://code.claude.com/docs/en/legal-and-compliance.
+
 ## Cloud models
 Settings > AI providers: save a key, press Test, turn on "Allow cloud models", then choose a model for each kind of work.
 Cloud models are used only where you pick them. Adding one for Tamil is recommended: the local model writes poor Tamil.

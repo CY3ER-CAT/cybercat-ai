@@ -65,3 +65,9 @@ Choices:
 
 - The Mac build used the hardened runtime without the audio-input entitlement, so macOS gave the microphone no sound and no error. Fixed,
   and silence is now reported. The app also opens Ollama by itself.
+
+## 2026-12-15: Claude as the only brain
+- Settings > General > My brain switches every question to Claude. It runs the user's own unmodified `claude` command (`claude -p`)
+  with all built-in tools off, so tools still go through our gateway. The app never reads or stores the Claude login, and API keys
+  are removed from the command's environment so it cannot bill one.
+- There is no fallback to another model in this mode, including for messages marked private. Memory search uses words only.

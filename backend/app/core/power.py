@@ -55,6 +55,8 @@ async def start_ollama() -> None:
 
 def ensure_ollama() -> None:
     global _starting
+    if get_pref("brain") == "claude":
+        return
     if _starting is None or _starting.done():
         _starting = asyncio.create_task(start_ollama())
 

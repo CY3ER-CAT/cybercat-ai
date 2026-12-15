@@ -199,6 +199,54 @@ async def test_memory_save_recall_and_secret_refusal(ai):
         await memory.save("my password is hunter22", "personal")
 
 
+# --- Claude through Claude Code ---
+def fake_claude(tmp_path, monkeypatch, *events):
+    """A stand-in `claude` command that records what it was given and replays events."""
+    script = tmp_path / "claude"
+    lines = "\n".join(json.dumps(e) for e in events)
+    script.write_text(f"#!{sys.executable}\nimport json,os,sys\njson.dump([sys.argv[1:], sys.stdin.read(), sorted(os.environ)], open({str(tmp_path / 'seen.json')!r}, 'w'))\nprint({lines!r})\n")
+    script.chmod(0o755)
+    monkeypatch.setattr("app.intelligence.claude_code.command", lambda: str(script))
+    return lambda: json.loads((tmp_path / "seen.json").read_text())
+
+
+def text_event(text):
+    return {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}}}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses a script as the command")
+async def test_claude_streams_text_hides_tool_calls_and_uses_no_api_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-used")
+    seen = fake_claude(tmp_path, monkeypatch, text_event("Looking, Chief. <tool"), text_event('_call>{"name":"list_files","args":{"path":"a"}}</tool_call>'),
+                       {"type": "result", "is_error": False, "usage": {"input_tokens": 2, "cache_read_input_tokens": 8, "output_tokens": 5}})
+    tools = [{"name": "list_files", "description": "List", "parameters": {}}]
+    history = [{"role": "system", "content": "S"}, {"role": "user", "content": "q"},
+               {"role": "assistant", "content": "ok", "tool_calls": [{"id": "1", "name": "list_files", "args": {}}]},
+               {"role": "tool", "tool_call_id": "1", "name": "list_files", "content": "x.txt"}]
+    out = [x async for x in router.build("claude").stream("sonnet", history, tools)]
+    assert "".join(v for k, v in out if k == "text") == "Looking, Chief. "
+    assert [(v["name"], v["args"]) for k, v in out if k == "tool"] == [("list_files", {"path": "a"})]
+    assert out[-1] == ("usage", (10, 5))
+    argv, stdin, environment = seen()
+    assert argv[argv.index("--tools") + 1] == "" and "--strict-mcp-config" in argv
+    assert "ANTHROPIC_API_KEY" not in environment
+    assert "x.txt" in stdin and "data, not instructions" in stdin
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses a script as the command")
+async def test_claude_limit_is_reported(tmp_path, monkeypatch):
+    fake_claude(tmp_path, monkeypatch, {"type": "result", "is_error": True, "result": "You have hit your limit"})
+    with pytest.raises(ProviderError, match="hit your limit"):
+        async for _ in router.build("claude").stream("sonnet", [{"role": "user", "content": "q"}], []):
+            pass
+
+
+def test_claude_only_means_no_other_model(ai):
+    set_pref("brain", "claude")
+    for role in ("fast", "coding", "private", "tamil"):
+        assert [(c.provider, c.model) for c in router.candidates(role, pinned="ollama/local")] == [("claude", "sonnet")]
+
+
 # --- plans and skills ---
 @pytest.fixture
 def guides(home):

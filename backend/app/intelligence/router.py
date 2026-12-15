@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 
 from app.database.models import AIModel, AIProvider, UsageRecord
 from app.database.session import db, get_pref
+from app.intelligence.claude_code import ClaudeCode
 from app.intelligence.providers import DEFAULTS, KINDS, ProviderError
 
 ROLES = ["fast", "coding", "reasoning", "private", "voice", "research", "tamil", "vision"]
@@ -34,6 +35,8 @@ def seed() -> None:
 
 
 def build(name: str):
+    if name == "claude":
+        return ClaudeCode(name)
     with db() as s:
         row = s.scalar(select(AIProvider).where(AIProvider.name == name))
     if row is None:
@@ -75,6 +78,8 @@ def classify(text: str, voice: bool = False, vision: bool = False) -> str:
 
 def candidates(role: str, pinned: str | None = None, needs: tuple[str, ...] = ()) -> list[Choice]:
     """Ordered models to try. Cloud appears only if the user allowed it; 'private' is always local."""
+    if get_pref("brain") == "claude":  # Chief chose Claude for everything, so there is no quiet switch to another model
+        return [Choice("claude", get_pref("claude_model", "sonnet"), False)]
     with db() as s:
         rows = s.execute(select(AIProvider, AIModel).join(AIModel).where(AIProvider.enabled)).all()
     allow_cloud = bool(get_pref("allow_cloud", False)) and role != "private"
@@ -96,7 +101,7 @@ def candidates(role: str, pinned: str | None = None, needs: tuple[str, ...] = ()
 
 
 def _cost(choice: Choice, tokens_in: int, tokens_out: int) -> float | None:
-    if choice.local:
+    if choice.local or choice.provider == "claude":  # on this computer, or included in the Claude plan
         return 0.0
     with db() as s:
         row = s.scalar(select(AIModel).join(AIProvider).where(

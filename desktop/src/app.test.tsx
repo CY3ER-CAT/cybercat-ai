@@ -10,7 +10,7 @@ import { coreState, mouthNow, sound, useStore } from './store'
 
 const first = useStore.getState()
 const system = { cpu: 5, memory: 50, storage: 40, storage_free: 2e11, stopped: false, running: 0, remote: { running: false }, service: { start_at_login: false }, voice: first.voice }
-const replies: Record<string, any> = { system, settings: { onboarded: true }, 'skills?q=': { total: 0, folders: [], skills: [] }, remote: { running: false, addresses: [] }, voice: { microphones: [], voices: [] }, 'security/audit': { integrity: { ok: true }, entries: [] }, 'computer/permissions': {} }
+const replies: Record<string, any> = { system, settings: { onboarded: true }, 'skills?q=': { total: 0, folders: [], skills: [] }, remote: { running: false, addresses: [] }, voice: { microphones: [], voices: [] }, 'security/audit': { integrity: { ok: true }, entries: [] }, 'computer/permissions': {}, brain: { brain: 'local', claude: { signed_in: true, plan: 'pro' } } }
 const approval = { id: 'a1', tool: 'trash', level: 5, action: 'Move /x to the Trash', reason: 'clean up', target: '/x', files: ['/x'], commands: [], preview: '', expected: '', origin: 'local' }
 
 beforeEach(() => {
@@ -151,4 +151,11 @@ test('a mode announced by the service updates the cat', async () => {
   useStore.getState().handle({ type: 'mode', mode: 'hacker', text: 'Hacker mode activated, Chief.' })
   expect(await screen.findByText('Hacker mode activated, Chief.')).toBeTruthy()
   expect(useStore.getState().settings.mode).toBe('hacker')
+})
+
+test('choosing Claude as the brain', async () => {
+  useStore.setState({ page: 'settings' })
+  render(<App />)
+  await userEvent.click(await screen.findByRole('radio', { name: 'Claude (pro)' }))
+  expect(api).toHaveBeenCalledWith('brain', 'POST', { brain: 'claude' })
 })
