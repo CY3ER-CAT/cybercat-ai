@@ -223,6 +223,10 @@ class Speaker:
             self.process.kill()
 
 
+NO_SOUND = ("no sound is reaching me. Open System Settings > Privacy & Security > Microphone, turn on CY3ER CAT, then "
+            "quit and reopen the app")
+
+
 class Segmenter:
     """Splits a stream of audio blocks into utterances using an adaptive loudness threshold."""
 
@@ -312,7 +316,7 @@ class VoiceEngine:
         def callback(data, _frames, _time, _status):
             loop.call_soon_threadsafe(push, data[:, 0].copy())
 
-        segmenter, stream, last_level = Segmenter(), None, 0.0
+        segmenter, stream, last_level, silent = Segmenter(), None, 0.0, 0
         try:
             while True:
                 if self.muted:
@@ -325,7 +329,14 @@ class VoiceEngine:
                     stream = sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="float32",
                                             device=get_pref("microphone"), callback=callback)
                     stream.start()
-                block = await blocks.get()
+                try:
+                    block = await asyncio.wait_for(blocks.get(), 4)
+                except TimeoutError:
+                    raise RuntimeError(NO_SOUND) from None
+                # A real microphone always has a little noise; pure zeros mean the system is withholding the sound.
+                silent = 0 if block.any() else silent + 1
+                if silent * BLOCK / RATE > 4:
+                    raise RuntimeError(NO_SOUND)
                 if time.monotonic() - last_level > 0.08:
                     last_level = time.monotonic()
                     bus.publish("level", value=round(float(np.sqrt(np.mean(block**2))), 4))
@@ -341,6 +352,7 @@ class VoiceEngine:
             raise
         except Exception as exc:
             self.mode = "off"
+            audit.record("microphone.failed", reason=str(exc))
             bus.publish("voice", state="error", detail=f"Microphone error: {exc}", **self.status())
         finally:
             if stream:

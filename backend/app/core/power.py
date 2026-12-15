@@ -1,20 +1,62 @@
 """Sleep and wake. Asleep means nothing runs: no tools, chat, microphone or loaded AI model."""
 import asyncio
 import contextlib
+import os
 
 import httpx
 from sqlalchemy import select
 
 from app.agents import orchestrator
 from app.core import modes
+from app.core.config import IS_MAC, IS_WINDOWS
+from app.core.events import bus
 from app.database.models import AIModel, AIProvider
 from app.database.session import db, get_pref, set_pref
+from app.intelligence import router
+from app.intelligence.providers import ProviderError
 from app.security.gateway import gateway
 from app.voice import greeting
 from app.voice.engine import engine
 
 _jobs: set[asyncio.Task] = set()
 _greeted = False
+_starting: asyncio.Task | None = None
+
+
+async def start_ollama() -> None:
+    """Open the Ollama app in the background if the local AI is not answering, then load its model list."""
+    try:
+        await router.refresh("ollama")
+        return
+    except ProviderError:
+        pass
+    if IS_MAC:
+        command = ["/usr/bin/open", "-g", "-j", "-a", "Ollama"]
+    elif IS_WINDOWS:
+        command = [os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama app.exe")]
+    else:
+        return
+    try:
+        process = await asyncio.create_subprocess_exec(*command, stderr=asyncio.subprocess.DEVNULL)
+        missing = IS_MAC and await process.wait() != 0
+    except OSError:
+        missing = True
+    if missing:
+        bus.publish("notice", text="I need the free Ollama app for my local AI. Install it from ollama.com, then reopen me.")
+        return
+    for _ in range(40):
+        await asyncio.sleep(1)
+        with contextlib.suppress(ProviderError):
+            await router.refresh("ollama")
+            bus.publish("notice", text="My local AI is ready, Chief.")
+            return
+    bus.publish("notice", text="Ollama is taking too long to start. Please open it yourself.")
+
+
+def ensure_ollama() -> None:
+    global _starting
+    if _starting is None or _starting.done():
+        _starting = asyncio.create_task(start_ollama())
 
 
 async def unload_models() -> None:
@@ -58,6 +100,7 @@ async def wake_by_voice() -> None:
 def wake(hello: str = "") -> None:
     global _greeted
     gateway.resume()
+    ensure_ollama()
     if engine.mode == "asleep":  # woken by the button: that microphone was only for the wake-up call
         task = asyncio.create_task(engine.stop())
         _jobs.add(task)

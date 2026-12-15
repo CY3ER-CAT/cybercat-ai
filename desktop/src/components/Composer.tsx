@@ -22,14 +22,21 @@ export const stopReply = () => {
   })
 }
 
+export const setMic = async (mode: string) => {
+  const { attempt, conversation } = useStore.getState()
+  useStore.setState({ micStarting: mode !== 'off' })
+  await attempt(async () => useStore.setState({ voice: await api('voice', 'POST', { mode, conversation_id: conversation }) }))
+  useStore.setState({ micStarting: false })
+}
+
 export function MicButton({ large = false }: { large?: boolean }) {
-  const { voice, online: connected, stopped, attempt, conversation } = useStore()
+  const { voice, online: connected, stopped, micStarting } = useStore()
   const online = connected && !stopped
   const on = voice.mode !== 'off'
   const label = on ? 'Turn microphone off' : 'Talk to CY3ER CAT'
   return (
-    <button className={`mic ${large ? 'mic-large' : ''} ${voice.microphone_active ? 'mic-on' : ''}`} aria-pressed={on} disabled={!online} aria-label={label} title={label}
-      onClick={() => attempt(async () => useStore.setState({ voice: await api('voice', 'POST', { mode: on ? 'off' : 'conversation', conversation_id: conversation }) }))}>
+    <button className={`mic ${large ? 'mic-large' : ''} ${voice.microphone_active ? 'mic-on' : ''}`} aria-pressed={on} disabled={!online || micStarting} aria-label={label} title={label}
+      onClick={() => setMic(on ? 'off' : 'conversation')}>
       {on ? <Mic size={large ? 34 : 24} /> : <MicOff size={large ? 34 : 24} />}
     </button>
   )

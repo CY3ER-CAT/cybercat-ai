@@ -14,6 +14,7 @@ type State = {
   online: boolean; stopped: boolean; page: string; compact: boolean
   conversation: string | null; messages: Message[]; stream: string; busy: boolean
   plan: PlanStep[]; planning: boolean
+  micStarting: boolean
   activity: Activity | null; approvals: Approval[]; model: { name: string; local: boolean } | null
   voice: { mode: string; muted: boolean; speaking: boolean; microphone_active: boolean }
   settings: Record<string, any>; system: any; toast: { text: string; error: boolean } | null; tick: number
@@ -48,7 +49,7 @@ let toastTimer = 0
 export const useStore = create<State>((set, get) => ({
   online: false, stopped: false, page: 'home', compact: false,
   conversation: null, messages: [], stream: '', busy: false,
-  plan: [], planning: false,
+  plan: [], planning: false, micStarting: false,
   activity: null, approvals: [], model: null,
   voice: { mode: 'off', muted: false, speaking: false, microphone_active: false },
   settings: {}, system: null, toast: null, tick: 0,

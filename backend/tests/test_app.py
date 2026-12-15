@@ -407,6 +407,57 @@ def test_greeting_matches_the_time_of_day():
     assert [compose(h).split(".")[0] for h in (8, 13, 22, 2)] == ["Good morning", "Good afternoon", "Good evening", "Good evening"]
 
 
+async def test_ollama_is_opened_only_when_it_is_not_running(monkeypatch):
+    from app.core import power
+    opened, answers = [], [ProviderError("down"), ProviderError("down"), []]
+
+    async def refresh(_name):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+
+    class Done:
+        async def wait(self):
+            return 0
+
+    async def launch(*command, **_options):
+        opened.append(command)
+        return Done()
+
+    async def no_wait(_seconds):
+        pass
+    monkeypatch.setattr(power.router, "refresh", refresh)
+    monkeypatch.setattr(power.asyncio, "create_subprocess_exec", launch)
+    monkeypatch.setattr(power.asyncio, "sleep", no_wait)
+    await power.start_ollama()
+    assert len(opened) == 1 and not answers
+    answers.append([])
+    await power.start_ollama()
+    assert len(opened) == 1
+
+
+async def test_blocked_microphone_is_reported_not_ignored(monkeypatch):
+    import sys as system
+    from types import SimpleNamespace
+
+    class Silent:
+        def __init__(self, callback, **_options):
+            self.callback = callback
+
+        def start(self):
+            for _ in range(200):
+                self.callback(np.zeros((480, 1), np.float32), 480, None, None)
+
+        def close(self):
+            pass
+    monkeypatch.setitem(system.modules, "sounddevice", SimpleNamespace(InputStream=Silent))
+    said = []
+    monkeypatch.setattr(main.bus, "publish", lambda kind, **data: said.append(data.get("detail")))
+    monkeypatch.setattr(main.engine, "mode", "conversation")
+    await main.engine._listen()
+    assert main.engine.mode == "off" and any("Privacy & Security" in (d or "") for d in said)
+
+
 # --- desktop API ---
 @pytest.fixture
 def client(ai, monkeypatch):

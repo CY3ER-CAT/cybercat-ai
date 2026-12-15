@@ -84,7 +84,7 @@ test('asleep, the microphone listens for the wake-up call instead of waking', as
   replies.system = { ...system, stopped: true }
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: 'Listen for the wake-up call' }))
-  expect(api).toHaveBeenCalledWith('voice', 'POST', { mode: 'asleep' })
+  expect(api).toHaveBeenCalledWith('voice', 'POST', { mode: 'asleep', conversation_id: null })
   expect(api).not.toHaveBeenCalledWith('system/resume', 'POST')
   await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
   expect(api).toHaveBeenCalledWith('system/resume', 'POST')

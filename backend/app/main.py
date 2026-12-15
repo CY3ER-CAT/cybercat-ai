@@ -71,11 +71,9 @@ async def lifespan(app: FastAPI):
     with db() as s:  # anything still open belonged to a previous run
         s.execute(update(ApprovalRequest).where(ApprovalRequest.status == "pending").values(status="expired"))
         s.execute(update(AgentTask).where(AgentTask.status == "running").values(status="interrupted", finished_at=now()))
-    try:
-        await router.refresh("ollama")
-    except ProviderError:
-        log.warning("Ollama is not running; local models are unavailable until it starts")
     jobs = [asyncio.create_task(reminders())]
+    if getattr(app.state, "start_asleep", False):  # a real launch, not a test
+        power.ensure_ollama()
     if gateway.stopped:
         jobs.append(asyncio.create_task(power.listen_for_wake()))
     if parent := getattr(app.state, "parent", None):

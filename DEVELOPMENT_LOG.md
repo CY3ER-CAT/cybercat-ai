@@ -62,3 +62,6 @@ Choices:
   sometimes described a file without saving it.
 - Skill guides are read from `~/.claude/skills`, `~/.agents/skills`, OpenJarvis (TOML recipes) and `~/.openjarvis/skills`.
   Guides that need image generation, video or other missing tools are left out. Skills never add permissions.
+
+- The Mac build used the hardened runtime without the audio-input entitlement, so macOS gave the microphone no sound and no error. Fixed,
+  and silence is now reported. The app also opens Ollama by itself.
