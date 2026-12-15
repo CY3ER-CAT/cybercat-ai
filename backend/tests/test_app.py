@@ -548,6 +548,16 @@ async def test_open_youtube_needs_no_model_and_no_permission(ai, monkeypatch):
     assert opened == [("https://www.youtube.com/", "Brave Browser")]
 
 
+def test_installed_apps_are_found_even_if_misheard(monkeypatch):
+    from app.computer import apps
+    names = ["WhatsApp", "TV", "Telegram", "Terminal", "Notes", "Visual Studio Code"]
+    monkeypatch.setattr(apps, "installed", lambda: {apps._plain(n): n for n in names})
+    for text, name in [("Open WhatsApp.", "WhatsApp"), ("Open VARTS app.", "WhatsApp"), ("open Apple TV", "TV"), ("please launch VS Code fast", "Visual Studio Code"),
+                       ("open telegam", "Telegram"), ("open terminal", "Terminal"), ("open terminol", None), ("open it fast", None),
+                       ("open notes.txt", None), ("open WhatsApp and message Ravi", None), ("open the report I wrote yesterday", None)]:
+        assert apps.find(text) == name, text
+
+
 def test_model_made_addresses_are_confirmed_and_odd_ones_refused(ai):
     from app.computer import sites
     from app.security.gateway import Context

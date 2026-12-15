@@ -76,3 +76,8 @@ Choices:
 - There was no tool for websites, so "open YouTube in Brave" tried to open an app and then asked for Accessibility. Added open_website.
   Plain requests ("open YouTube", "play X on YouTube") are recognised in computer/sites.py and run without a model.
 - Speech recognition gets a list of app and site names, and the assistant is told that voice text may be misheard.
+
+## 2026-12-15: Faster voice commands
+- Plain "open <app>" requests start the installed app without a model (computer/apps.py), with close spellings accepted for harmless apps.
+- Language detection and transcription share one encoding, which halves recognition time. Speech ends after 0.6 s of silence, not 0.8 s.
+- Speech models load side by side, and the window reconnects quickly while the service starts.

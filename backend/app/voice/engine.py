@@ -4,6 +4,7 @@ The microphone opens only while the user has switched voice on. Audio stays in m
 """
 import asyncio
 import logging
+import os
 import re
 import sys
 import tempfile
@@ -49,6 +50,23 @@ def strip_wake(text: str) -> str | None:
     return text[match.end():].strip() if match else None
 
 
+def reuse_encoding(base):
+    """Detecting the language and writing the text both need the same slow encoding of the sound, so do it once."""
+    class Model(base):
+        _last = None
+
+        def encode(self, features):
+            if self._last is not None:
+                before, output = self._last
+                # The library trims one frame (10 ms) differently in the two places.
+                if before.shape == features.shape and np.count_nonzero((before != features).any(axis=-2)) <= 1:
+                    return output
+            output = super().encode(features)
+            self._last = features.copy(), output
+            return output
+    return Model
+
+
 class Recognizer:
     def __init__(self) -> None:
         self._model, self._name = None, ""
@@ -63,7 +81,8 @@ class Recognizer:
             name = get_pref("stt_model", "small")
             if self._model is None or self._name != name:
                 # After the first download, load from disk only: voice then works offline.
-                self._model = WhisperModel(name, device="cpu", compute_type="int8", local_files_only=self.downloaded(),
+                self._model = reuse_encoding(WhisperModel)(name, device="cpu", compute_type="int8", cpu_threads=min(6, os.cpu_count() or 4),
+                                                           local_files_only=self.downloaded(),
                                            download_root=str(data_dir() / "models"))
                 self._name = name
 
@@ -71,14 +90,17 @@ class Recognizer:
         self.load()
         with self._lock:
             language = get_pref("voice_language", "auto")
+            options = {"vad_filter": True, "beam_size": 3, "condition_on_previous_text": False}
+            segments = None
             if language == "auto":
-                # Chief speaks English or Tamil, so compare only those two.
-                _, _, scores = self._model.detect_language(audio)
-                odds = dict(scores)
+                # One pass both detects the language and writes the text. Chief speaks English or Tamil, so only those two count.
+                segments, info = self._model.transcribe(audio, initial_prompt=PROMPT, **options)
+                odds = dict(info.all_language_probs or [])
                 language = "ta" if odds.get("ta", 0) > odds.get("en", 0) else "en"
-            segments, _ = self._model.transcribe(audio, language=language, vad_filter=True, beam_size=3,
-                                                 condition_on_previous_text=False,
-                                                 initial_prompt=f"Hey Cyber Cat. Wake up bro. {HINTS}" if language == "en" else None)
+                if language == "ta" or info.language != language:
+                    segments = None  # nothing has been written yet: start again in the right language
+            if segments is None:
+                segments, _ = self._model.transcribe(audio, language=language, initial_prompt=PROMPT if language == "en" else None, **options)
             text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
         return text.strip(), language
 
@@ -224,7 +246,7 @@ class Speaker:
 
 
 # Names that are often misheard. Names only: given a whole command, the recogniser can repeat it when nobody spoke.
-HINTS = "YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code."
+PROMPT = "Hey Cyber Cat. Wake up bro. YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code."
 NO_SOUND = ("no sound is reaching me. Open System Settings > Privacy & Security > Microphone, turn on CY3ER CAT, then "
             "quit and reopen the app")
 
@@ -232,7 +254,7 @@ NO_SOUND = ("no sound is reaching me. Open System Settings > Privacy & Security 
 class Segmenter:
     """Splits a stream of audio blocks into utterances using an adaptive loudness threshold."""
 
-    def __init__(self, silence: float = 0.8, longest: float = 20) -> None:
+    def __init__(self, silence: float = 0.6, longest: float = 20) -> None:
         self.silence_blocks, self.max_blocks = int(silence * RATE / BLOCK), int(longest * RATE / BLOCK)
         self.noise, self.blocks, self.before, self.quiet, self.loud = 0.004, [], [], 0, 0
 
@@ -278,14 +300,15 @@ class VoiceEngine:
 
     async def start(self, mode: str, conversation_id: str | None = None) -> None:
         await self.stop()
+        loading = [asyncio.to_thread(self.recognizer.load)]
         for language in ("en", "ta"):
             if neural.ready(language):
-                await asyncio.to_thread(neural.load, language)  # so the first reply is not delayed
+                loading.append(asyncio.to_thread(neural.load, language))  # so the first reply is not delayed
             else:
                 neural.fetch(language)
         if not self.recognizer.downloaded():
             bus.publish("notice", text="Downloading the speech model once (about 480 MB). I'll start listening when it's ready.")
-        await asyncio.to_thread(self.recognizer.load)
+        await asyncio.gather(*loading)
         self.mode, self.muted, self.conversation_id = mode, False, conversation_id or self.conversation_id
         self._task = asyncio.create_task(self._listen())
         audit.record("microphone.on", mode=mode)

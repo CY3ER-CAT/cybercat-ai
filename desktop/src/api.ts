@@ -38,6 +38,7 @@ export function listen(onEvent: (event: any) => void, onState: (online: boolean)
   let closed = false
   let timer = 0
   let lost = 0
+  let tries = 0
   const open = async () => {
     await connect().catch(() => {})
     if (closed) return
@@ -46,6 +47,7 @@ export function listen(onEvent: (event: any) => void, onState: (online: boolean)
       socket.send(token)
       clearTimeout(lost)
       lost = 0
+      tries = 0
       onState(true)
     }
     socket.onmessage = (message) => onEvent(JSON.parse(message.data))
@@ -53,7 +55,7 @@ export function listen(onEvent: (event: any) => void, onState: (online: boolean)
       if (closed) return
       // Short drops reconnect by themselves; only report one that lasts.
       if (!lost) lost = window.setTimeout(() => onState(false), 4000)
-      timer = window.setTimeout(open, 1500)
+      timer = window.setTimeout(open, tries++ < 20 ? 150 : 1500) // quick at first: the service takes under a second to start
     }
   }
   void open()

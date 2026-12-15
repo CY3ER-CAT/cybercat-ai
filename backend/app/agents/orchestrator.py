@@ -5,7 +5,7 @@ from sqlalchemy import func, select, update
 
 from app.agents import planner
 from app.agents.specs import AGENTS, Agent, choose
-from app.computer import sites
+from app.computer import apps, sites
 from app.core import modes
 from app.core.events import bus
 from app.database.models import AgentExecution, AgentTask, Conversation, Message, now
@@ -200,7 +200,7 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
                 on_text(reply)
             bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="companion"))
             return reply
-        if not images and (reply := await sites.open_directly(text, ctx)):
+        if not images and (reply := await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)):
             if on_text:
                 on_text(reply)
             bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="sysadmin"))
