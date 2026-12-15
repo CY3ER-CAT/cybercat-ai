@@ -1,0 +1,21 @@
+[package]
+name = "cy3er-cat"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+open = "5"
+
+[profile.release]
+lto = "thin"
+# Stripped libraries fail to load on macOS 27 ("mis-aligned LINKEDIT string pool").
+strip = false
+
+[profile.release.build-override]
+strip = false

@@ -36,15 +36,25 @@ def strip_wake(text: str) -> str | None:
 
 class Recognizer:
     def __init__(self) -> None:
-        self._model = None
+        self._model, self._name = None, ""
         self._lock = threading.Lock()
 
-    def transcribe(self, audio: np.ndarray) -> tuple[str, str]:
+    def downloaded(self) -> bool:
+        return any((data_dir() / "models").glob(f"*whisper-{get_pref('stt_model', 'small')}/snapshots/*/model.bin"))
+
+    def load(self) -> None:
         from faster_whisper import WhisperModel
         with self._lock:
-            if self._model is None:
-                self._model = WhisperModel(get_pref("stt_model", "small"), device="cpu", compute_type="int8",
+            name = get_pref("stt_model", "small")
+            if self._model is None or self._name != name:
+                # After the first download, load from disk only: voice then works offline.
+                self._model = WhisperModel(name, device="cpu", compute_type="int8", local_files_only=self.downloaded(),
                                            download_root=str(data_dir() / "models"))
+                self._name = name
+
+    def transcribe(self, audio: np.ndarray) -> tuple[str, str]:
+        self.load()
+        with self._lock:
             language = get_pref("voice_language", "auto")
             if language == "auto":
                 # Chief speaks English or Tamil, so compare only those two.
@@ -184,6 +194,9 @@ class VoiceEngine:
 
     async def start(self, mode: str, conversation_id: str | None = None) -> None:
         await self.stop()
+        if not self.recognizer.downloaded():
+            bus.publish("notice", text="Downloading the speech model once (about 480 MB). I'll start listening when it's ready.")
+        await asyncio.to_thread(self.recognizer.load)
         self.mode, self.muted, self.conversation_id = mode, False, conversation_id or self.conversation_id
         self._task = asyncio.create_task(self._listen())
         audit.record("microphone.on", mode=mode)

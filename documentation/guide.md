@@ -1,0 +1,24 @@
+# Guide
+
+## Voice
+Open Voice Assistant. "Start talking" holds a conversation; "Wait for Hey Cyber Cat" listens for the wake phrase. The first
+use downloads a 480 MB speech model. If macOS voices sound flat, download an Enhanced or Premium voice under System Settings >
+Accessibility > Spoken Content, then pick it here.
+
+## Cloud models
+Settings > AI providers: save a key, press Test, turn on "Allow cloud models", then choose a model for each kind of work.
+Cloud models are used only where you pick them. Adding one for Tamil is recommended: the local model writes poor Tamil.
+
+## Remote access
+1. Install a private VPN such as Tailscale on both devices. Without one, it works only on the same Wi-Fi.
+2. Remote Devices > choose the address > Turn on > Create pairing code.
+3. Open the shown address on the phone, compare the certificate fingerprint, and enter the code.
+4. Approve the device at the computer and choose its level.
+
+The computer must be awake. Never forward port 8738 from your router.
+
+## Problems
+- **"Every model failed"**: open the Ollama app, then Settings > ollama > Test.
+- **Slow replies or memory above 90%**: the 9B model needs about 7 GB. Close other apps or use a smaller model.
+- **Clicks do nothing**: after rebuilding the app, macOS may need Accessibility switched off and on again.
+- **Service log**: `service.log` in the data folder.

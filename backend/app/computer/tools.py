@@ -93,7 +93,7 @@ def _call(fn):
 def system_status(_args=None) -> dict:
     disk, memory = psutil.disk_usage(str(Path.home())), psutil.virtual_memory()
     battery = psutil.sensors_battery()
-    return {"cpu": psutil.cpu_percent(), "memory": memory.percent, "memory_total": memory.total,
+    return {"cpu": psutil.cpu_percent(interval=0.15), "memory": memory.percent, "memory_total": memory.total,
             "storage": disk.percent, "storage_free": disk.free, "battery": battery.percent if battery else None}
 
 

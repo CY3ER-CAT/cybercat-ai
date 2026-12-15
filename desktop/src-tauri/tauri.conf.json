@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CY3ER CAT",
+  "version": "0.1.0",
+  "identifier": "com.cy3ercat.assistant",
+  "build": { "beforeDevCommand": "npm run dev", "beforeBuildCommand": "npm run build", "devUrl": "http://127.0.0.1:1420", "frontendDist": "../dist" },
+  "app": {
+    "windows": [{ "label": "main", "title": "CY3ER CAT", "width": 1320, "height": 860, "minWidth": 380, "minHeight": 480, "visible": false, "backgroundColor": "#03060c" }],
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; object-src 'none'; base-uri 'none'" }
+  },
+  "bundle": {
+    "active": true, "targets": ["app", "dmg", "nsis"], "category": "Productivity",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": { "../../backend/dist/cy3er-backend": "backend" },
+    "macOS": { "minimumSystemVersion": "13.0", "signingIdentity": "-" }
+  }
+}
