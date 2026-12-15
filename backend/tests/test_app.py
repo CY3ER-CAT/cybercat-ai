@@ -239,12 +239,13 @@ async def test_interrupting_drops_prepared_speech(monkeypatch):
 
     async def play(path):
         played.append(path)
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.2)
     monkeypatch.setattr(speaker, "synthesize", synthesize)
     monkeypatch.setattr(speaker, "_play", play)
     for text in ("one", "two", "three"):
         speaker.say(text)
-    await asyncio.sleep(0.03)
+    while not played:
+        await asyncio.sleep(0.001)
     speaker.stop()
     speaker.say("new")
     await speaker._task

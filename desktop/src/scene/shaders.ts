@@ -46,7 +46,7 @@ export const floor = {
   fragment: `uniform vec3 uColor; uniform float uPower; varying vec2 vP;
 float grid(vec2 p){ vec2 g=abs(fract(p-.5)-.5)/fwidth(p); return 1.-min(min(g.x,g.y),1.); }
 void main(){ float r=length(vP); float fade=exp(-r*.2)*smoothstep(1.3,2.4,r);
-  float a=(grid(vP*1.1)*.34+grid(vP*.22)*.3)*fade*+exp(-r*.85)*.3;
+  float a=(grid(vP*1.1)*.34+grid(vP*.22)*.3)*fade+exp(-r*.85)*.3;
   gl_FragColor=vec4(uColor,a*uPower); }`,
 }
 
