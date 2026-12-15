@@ -2,6 +2,7 @@ import { Trash2 } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import Markdown from 'react-markdown'
 import { api } from '../api'
+import { Composer } from '../components/Composer'
 import { Button, Empty, Panel, useData, when } from '../components/ui'
 import { openExternal } from '../shell'
 import { useStore } from '../store'
@@ -23,7 +24,7 @@ export function Transcript() {
   const pinned = useRef(true)
   useEffect(() => { if (pinned.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [messages, stream, activity])
   return (
-    <div className="transcript min-h-0 overflow-y-auto px-5 py-6" onScroll={(e) => {
+    <div className="transcript min-h-0 flex-1 overflow-y-auto px-5 py-6" onScroll={(e) => {
       const box = e.currentTarget
       pinned.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80
     }}>
@@ -42,11 +43,11 @@ export function Transcript() {
   )
 }
 
-export function Chats() {
-  const { conversation, open, attempt, go, tick } = useStore()
+export function ChatHistory({ onOpen }: { onOpen?: () => void }) {
+  const { conversation, open, attempt, tick } = useStore()
   const { data, state, reload } = useData<any[]>('chat', [])
   useEffect(() => { void reload() }, [conversation, tick, reload])
-  const show = (id: string | null) => attempt(async () => { await open(id); go('home') })
+  const show = (id: string | null) => attempt(async () => { await open(id); onOpen?.() })
   return (
     <Panel title="Your conversations" action={<Button kind="primary" onClick={() => show(null)}>New chat</Button>}>
       {data.map((c) => (
@@ -61,5 +62,22 @@ export function Chats() {
       ))}
       {!data.length && <Empty state={state}>No conversations yet.</Empty>}
     </Panel>
+  )
+}
+
+const IDEAS = ['How is my computer doing?', 'Build me a small website', 'Remind me to drink water in 30 minutes', 'வணக்கம்! இன்று என்ன செய்யலாம்?']
+
+export function ChatRoom() {
+  const { messages, stream, busy, send, online } = useStore()
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {messages.length || stream || busy ? <Transcript /> : (
+        <div className="grid min-h-0 flex-1 place-content-center gap-5 p-6 text-center">
+          <h2 className="text-2xl font-semibold">What are we creating today, Chief?</h2>
+          <div className="flex flex-wrap justify-center gap-2">{IDEAS.map((t) => <button key={t} className="suggest" disabled={!online} onClick={() => send(t)}>{t}</button>)}</div>
+        </div>
+      )}
+      <div className="p-4"><Composer /></div>
+    </div>
   )
 }

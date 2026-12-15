@@ -1,21 +1,20 @@
 import { ArrowLeft, ChevronDown, Maximize, PictureInPicture2, SquarePen } from 'lucide-react'
-import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
+import { type ComponentType, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, listen } from './api'
 import { ApprovalDialog } from './components/ApprovalDialog'
-import { Composer } from './components/Composer'
 import { Button } from './components/ui'
-import { Chats, Transcript } from './pages/Chat'
+import { ChatHistory, ChatRoom } from './pages/Chat'
 import { Automation, Computer, Memory, Remote, Settings, Voice } from './pages/Control'
 import { Home } from './pages/Home'
 import { Agents, History, Projects, Research, Security, Studio } from './pages/Work'
-import { setCompact, toggleFullscreen } from './shell'
+import { onOpened, setCompact, toggleFullscreen } from './shell'
 import { coreState, type CoreState, useStore } from './store'
 
 const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene })))
 
 /** Six places, each with at most three tabs. */
-const PLACES: Record<string, { title: string; tabs: [string, ComponentType][] }> = {
-  chats: { title: 'Chats', tabs: [['Chats', Chats]] },
+const PLACES: Record<string, { title: string; tabs: [string, ComponentType<{ onOpen?: () => void }>][] }> = {
+  chats: { title: 'Chat', tabs: [['Chat', ChatRoom], ['History', ChatHistory]] },
   build: { title: 'Build', tabs: [['Projects', Projects], ['Code', Studio], ['Research', Research]] },
   computer: { title: 'My computer', tabs: [['Control', Computer], ['Automation', Automation], ['Phone', Remote]] },
   voice: { title: 'Voice', tabs: [['Voice', Voice]] },
@@ -37,9 +36,10 @@ function Place({ id }: { id: string }) {
       <header className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line px-5 pt-16 pb-3">
         <button className="top-button" onClick={() => go('home')}><ArrowLeft size={18} />Back</button>
         <h1 className="text-2xl font-semibold">{title}</h1>
+        {id === 'chats' && <button className="top-button" onClick={() => { setTab(0); void useStore.getState().open(null) }}><SquarePen size={16} />New chat</button>}
         {tabs.length > 1 && <div role="tablist" className="flex gap-1">{tabs.map(([name], i) => <button key={name} role="tab" aria-selected={i === tab} className="tab" onClick={() => setTab(i)}>{name}</button>)}</div>}
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5" role={tabs.length > 1 ? 'tabpanel' : undefined}><Page key={tab} /></div>
+      <div className={Page === ChatRoom ? 'min-h-0 flex-1' : 'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5'} role={tabs.length > 1 ? 'tabpanel' : undefined}><Page key={tab} onOpen={() => setTab(0)} /></div>
     </section>
   )
 }
@@ -60,15 +60,23 @@ function Status() {
   )
 }
 
+const greet = () => void api('voice/greet', 'POST').catch(() => {})
+
 export function App() {
   const s = useStore()
   const { online, page, go, compact, toast, settings, handle, sync, attempt, stopped, voice, activity } = s
   const state = coreState(s)
-  const talking = s.messages.length > 0 || !!s.stream || s.busy
   useEffect(() => listen(handle, (up) => {
     useStore.setState(up ? { online: true } : { online: false, busy: false, approvals: [] })
     if (up) void sync().catch(() => {})
   }), [handle, sync])
+  const greeted = useRef(false)
+  useEffect(() => {
+    if (!online || greeted.current) return
+    greeted.current = true // once per opening, not on every reconnect
+    greet()
+    onOpened(greet)
+  }, [online])
   useEffect(() => {
     if (!online) return
     const timer = setInterval(() => { if (!document.hidden) api('system').then((system) => useStore.setState({ system, stopped: system.stopped }), () => {}) }, 5000)
@@ -80,23 +88,21 @@ export function App() {
     return () => removeEventListener('keydown', key)
   }, [go])
   const resize = (value: boolean) => attempt(async () => { await setCompact(value); useStore.setState({ compact: value, page: 'home' }) })
-  const place = !compact && page in PLACES
+  const place = page in PLACES
   return (
     <div className="relative h-full overflow-hidden" data-motion={settings.motion ?? 'full'}>
-      <Suspense><Scene view={compact ? 'compact' : place ? 'panel' : talking ? 'talk' : 'home'} /></Suspense>
+      <Suspense><Scene view={compact ? 'compact' : place ? 'panel' : 'home'} /></Suspense>
 
       {place ? <Place key={page} id={page} /> : (
         <div className="absolute inset-0 flex flex-col pt-14">
           <p role="status" className="mx-auto max-w-[90%] truncate rounded-lg bg-[#04101bcc] px-4 py-1 text-base text-sky-200">{state === 'working' && activity ? activity.action : LABEL[state]}</p>
-          <main className="min-h-0 flex-1">{compact ? <div className="flex h-full flex-col justify-end"><div className="flex max-h-[55%] min-h-0 flex-col"><Transcript /></div></div> : <Home />}</main>
-          <div className="px-4 pb-4"><Composer /></div>
+          <main className="min-h-0 flex-1"><Home /></main>
         </div>
       )}
 
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 px-4 py-2.5">
         <div className="pointer-events-auto flex items-center gap-3">
           <button className="font-display cursor-pointer text-lg font-semibold tracking-wide text-sky-100" aria-label="CY3ER CAT, home" onClick={() => go('home')}>CY3ER CAT</button>
-          {talking && !place && <button className="top-button" onClick={() => s.open(null)}><SquarePen size={16} />New chat</button>}
         </div>
         <div className="flex items-center gap-2">
           {voice.microphone_active && <span className="flex items-center gap-2 text-sm text-cyan-200"><span className="live-dot" />{!compact && 'Microphone on'}</span>}

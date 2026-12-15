@@ -25,7 +25,18 @@ type State = {
 }
 
 /** Live loudness. Kept out of the store so it never redraws the interface. */
-export const sound = { mic: 0, speech: 0 }
+export const sound = { lips: [] as [number, number][], step: 0.04, started: 0 }
+
+/** Mouth shape right now, blended between measured frames: [open, round(-1)..wide(1)]. */
+export function mouthNow(now = performance.now()): [number, number] {
+  // The audio player needs a moment to start, so the lips wait for it.
+  const at = ((now - sound.started) / 1000 - 0.12) / sound.step
+  const a = sound.lips[Math.floor(at)]
+  if (at < 0 || !a) return [0, 0]
+  const b = sound.lips[Math.floor(at) + 1] ?? [0, 0]
+  const f = at % 1
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+}
 
 export const MODES = { normal: '#1d9bff', hacker: '#19ff6a', monster: '#b03bff' } as const
 export type Mode = keyof typeof MODES
@@ -122,11 +133,8 @@ export const useStore = create<State>((set, get) => ({
       case 'stopped':
         set({ stopped: event.value })
         break
-      case 'level':
-        sound.mic = event.value
-        break
-      case 'speech':
-        sound.speech = event.value
+      case 'lips':
+        Object.assign(sound, { lips: event.shapes, step: event.step, started: performance.now() })
         break
       case 'voice': {
         const { type: _type, state: phase, detail, ...rest } = event

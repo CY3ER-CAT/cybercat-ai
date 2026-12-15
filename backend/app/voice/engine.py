@@ -70,18 +70,35 @@ class Recognizer:
         return text.strip(), language
 
 
-def _envelope(path: Path) -> list[float]:
-    """Loudness of a 16-bit WAV every 50 ms. Empty if the format is something else."""
+LIP_STEP = 0.04
+
+
+def mouth_shapes(path: Path) -> list[list[float]]:
+    """[open 0..1, shape -1 round .. 1 wide] every 40 ms, measured from a 16-bit WAV. Empty for other formats."""
     try:
         with wave.open(str(path)) as file:
             if file.getsampwidth() != 2:
                 return []
-            step = int(file.getframerate() * 0.05) * file.getnchannels()
+            rate, channels = file.getframerate(), file.getnchannels()
             samples = np.frombuffer(file.readframes(file.getnframes()), dtype=np.int16).astype(np.float32) / 32768
     except (wave.Error, EOFError):
         return []
-    usable = samples[: len(samples) // step * step].reshape(-1, step)
-    return [round(float(v), 3) for v in np.sqrt(np.mean(usable**2, axis=1))]
+    samples = samples[: len(samples) // channels * channels].reshape(-1, channels).mean(axis=1)
+    step = int(rate * LIP_STEP)
+    frames = samples[: len(samples) // step * step].reshape(-1, step)
+    if not len(frames):
+        return []
+    loud = np.sqrt(np.mean(frames**2, axis=1))
+    spectrum = np.abs(np.fft.rfft(frames * np.hanning(step), axis=1)) ** 2
+    pitch = np.fft.rfftfreq(step, 1 / rate)
+    vowel, hiss = (pitch > 250) & (pitch < 3500), pitch > 3800
+    energy = spectrum[:, vowel].sum(axis=1) + 1e-9
+    centre = (spectrum[:, vowel] * pitch[vowel]).sum(axis=1) / energy
+    hissing = spectrum[:, hiss].sum(axis=1) / (spectrum[:, hiss].sum(axis=1) + energy)
+    opening = np.clip(loud / (np.percentile(loud, 92) + 1e-6), 0, 1) ** 0.8
+    opening = np.where(opening < 0.12, 0, opening * (1 - 0.75 * np.clip(hissing * 1.6, 0, 1)))  # "s" keeps the teeth together
+    shape = np.clip((centre - 950) / 600, -1, 1)  # dark vowels (oh, oo) are round, bright ones (ee) are wide
+    return [[round(float(o), 2), round(float(w), 2)] for o, w in zip(opening, shape, strict=True)]
 
 
 class Speaker:
@@ -176,22 +193,14 @@ class Speaker:
             argv = ["/usr/bin/afplay", "-v", str(get_pref("voice_volume", 1.0)), str(path)]
         else:
             argv = [sys.executable, "-c", "import sys,winsound;winsound.PlaySound(sys.argv[1],winsound.SND_FILENAME)", str(path)]
-        loudness = _envelope(path)
+        shapes = await asyncio.to_thread(mouth_shapes, path)
         self.process = await asyncio.create_subprocess_exec(*argv)
-        lips = asyncio.create_task(self._lips(loudness))
+        bus.publish("lips", step=LIP_STEP, shapes=shapes)  # sent whole, so the screen can play it smoothly in time
         try:
             await self.process.wait()
         finally:
-            lips.cancel()
             self.process = None
-            bus.publish("speech", value=0)
-
-    @staticmethod
-    async def _lips(loudness: list[float]) -> None:
-        """Publish how loud the voice is right now, so the on-screen mouth follows the real audio."""
-        for value in loudness:
-            bus.publish("speech", value=value)
-            await asyncio.sleep(0.05)
+            bus.publish("lips", step=LIP_STEP, shapes=[])
 
     def stop(self) -> None:
         self.turn += 1

@@ -4,34 +4,50 @@
  */
 
 /** Jaw and ear movement shared by the solid head and its point cloud. */
-const pose = `uniform float uTime, uMouth, uEars;
+const pose = `uniform float uTime, uMouth, uWide, uEars;
+// The lip line: a gentle cat "w" under the nose that rises at the corners.
+float lipY(float x){ x=abs(x); return -.437-.022*sin(min(x,.16)*19.6)+.75*max(x-.15,0.)*max(x-.15,0.); }
+vec3 jawTurn(vec3 p,float amount){ float a=amount*uMouth*.4; vec2 q=p.yz-vec2(-.2,.12); float c=cos(a),s=sin(a); p.yz=vec2(q.x*c-q.y*s,q.x*s+q.y*c)+vec2(-.2,.12); return p; }
 vec3 pose(vec3 p){
-  float jaw=smoothstep(-.36,-.5,p.y)*smoothstep(.2,.6,p.z); p.y-=jaw*uMouth*.2; p.z-=jaw*uMouth*.06;
+  float ax=abs(p.x), front=smoothstep(.2,.55,p.z);
+  float muzzle=front*(1.-smoothstep(.08,.3,abs(p.y+.42)))*(1.-smoothstep(.25,.5,ax));
+  float jaw=front*smoothstep(.0,.035,lipY(p.x)-p.y)*(1.-smoothstep(.16,.36,ax));
+  p=jawTurn(p,jaw);
+  p.x*=1.+muzzle*uWide*(.1+.1*uMouth); p.z+=muzzle*(max(-uWide,0.)*.07*uMouth); p.y+=muzzle*smoothstep(.1,.28,ax)*max(uWide,0.)*uMouth*.03;
   float ear=smoothstep(.72,1.4,p.y); float s=sign(p.x); p.x+=s*ear*uEars*.16; p.z+=ear*abs(uEars)*.12;
   return p; }`
 
 export const head = {
-  vertex: `${pose} varying vec3 vP,vN,vV;
-void main(){ vec3 p=pose(position); vP=p; vN=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(p,1.); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
-  fragment: `uniform vec3 uColor; uniform float uTime,uEnergy,uPower; varying vec3 vP,vN,vV;
+  vertex: `${pose} varying vec3 vP,vN,vV,vO;
+void main(){ vec3 p=pose(position); vP=p; vO=position; vN=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(p,1.); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
+  fragment: `uniform vec3 uColor; uniform float uTime,uEnergy,uPower,uMouth; varying vec3 vP,vN,vV,vO;
+float lipY(float x){ x=abs(x); return -.437-.022*sin(min(x,.16)*19.6)+.75*max(x-.15,0.)*max(x-.15,0.); }
 float line(float v,float w){ float f=abs(fract(v)-.5); float a=fwidth(v); return 1.-smoothstep(w,w+a*1.4,f); }
 void main(){
+  float ax=abs(vO.x), below=lipY(vO.x)-vO.y, front=step(.45,vO.z);
+  // The strip between the lips is cut away as the jaw drops, which opens a real hole into the mouth.
+  if(front>.5 && below>0. && below<.035 && ax<.33 && uMouth>.03) discard;
   vec3 n=normalize(vN); float f=1.-clamp(dot(n,normalize(vV)),0.,1.); float rim=pow(f,2.4);
   float key=max(dot(n,normalize(vec3(-.5,.75,.6))),0.); float side=pow(max(dot(n,normalize(vec3(.95,.05,.2))),0.),3.);
   float rows=line(vP.y*15.,.045)*.5+line(atan(vP.x,vP.z+.15)*9.,.03)*.3;
   vec3 base=uColor*(.035+key*.17)+vec3(.35,.2,1.)*side*.22;
   vec3 c=base+uColor*(rim*1.35+rows*(.16+rim*.5+uEnergy*.22));
   float ear=smoothstep(.85,1.3,vP.y)*smoothstep(.0,.16,vP.z+.05); c+=uColor*ear*.25;
-  float edge=smoothstep(-.82,-.42,vP.y+sin(vP.x*14.+uTime)*.03);
+  float crease=front*(1.-smoothstep(.27,.33,ax))*(1.-smoothstep(.004,.014,abs(below)));
+  float philtrum=front*(1.-smoothstep(.003,.01,ax))*step(-.437,vO.y)*step(vO.y,-.2);
+  c*=1.-.85*max(crease,philtrum);
+  float lips=front*(1.-smoothstep(.24,.33,ax))*(1.-smoothstep(.012,.04,abs(below-.0175))); c+=uColor*lips*.22*(.4+uMouth);
+  // The chin stays solid so the lower jaw can be seen; the dissolve starts below it.
+  float chin=front*(1.-smoothstep(.2,.42,ax)); float edge=smoothstep(mix(-.82,-.8,chin),mix(-.42,-.6,chin),vO.y+sin(vO.x*14.+uTime)*.03*(1.-chin));
   if(edge<.5+.5*sin(gl_FragCoord.x*1.7)*sin(gl_FragCoord.y*1.7)-.02) discard;
   gl_FragColor=vec4(c*uPower,1.); }`,
 }
 
 export const dots = {
   vertex: `${pose} uniform float uEnergy,uFlow; attribute float aSeed; varying float vA;
-void main(){ vec3 p=pose(position); float fall=smoothstep(-.3,-.9,p.y); float t=fract(aSeed+uFlow*.1);
+void main(){ vec3 p=pose(position); float gap=step(.45,position.z)*step(abs(position.x),.35)*(1.-smoothstep(.03,.06,abs(position.y-lipY(position.x)+.017))); float fall=smoothstep(-.3,-.9,p.y); float t=fract(aSeed+uFlow*.1);
 p+=normal*(.015+uEnergy*.1*fract(aSeed*7.)*t); p.y-=fall*t*1.3; p.xz*=1.+fall*t*.5;
-vec4 mv=modelViewMatrix*vec4(p,1.); vA=mix(.45,1.-t,fall)*(.4+.6*fract(aSeed*13.)); gl_PointSize=(1.2+fract(aSeed*3.)*1.8)*(9./-mv.z); gl_Position=projectionMatrix*mv; }`,
+vec4 mv=modelViewMatrix*vec4(p,1.); vA=mix(.45,1.-t,fall)*(.4+.6*fract(aSeed*13.))*(1.-gap); gl_PointSize=(1.2+fract(aSeed*3.)*1.8)*(9./-mv.z); gl_Position=projectionMatrix*mv; }`,
   fragment: `uniform vec3 uColor; uniform float uPower; varying float vA; void main(){ float d=length(gl_PointCoord-.5); gl_FragColor=vec4(uColor*1.4,smoothstep(.5,.1,d)*vA*.75*uPower); }`,
 }
 
@@ -63,3 +79,9 @@ void main(){ float soft=pow(clamp(abs(dot(normalize(vN),normalize(vV))),0.,1.),1
 }
 
 export const nose = { vertex: eye.vertex, fragment: `uniform vec3 uColor; uniform float uPower; void main(){ gl_FragColor=vec4(uColor*.95*uPower,1.); }` }
+
+/** Inside of the mouth. uPart: 0 fixed, 1 rides on the lower jaw (tongue, lower teeth), 2 the hollow, which deepens as it opens. */
+export const mouth = {
+  vertex: `${pose} uniform float uPart; varying vec3 vN,vP; void main(){ vec3 p=position; if(uPart>1.5){ float d=p.y+.42; if(d<0.) p.y=-.42+d*mix(.8,2.,uMouth); } else if(uPart>.5) p=jawTurn(p,1.); p.x*=1.+uWide*.1; vP=p; vN=normalize(normalMatrix*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
+  fragment: `uniform vec3 uColor,uTint; uniform float uPower,uLight; varying vec3 vN,vP; void main(){ float l=.55+.45*clamp(dot(normalize(vN),normalize(vec3(.1,.7,.7))),0.,1.); gl_FragColor=vec4(mix(uTint,uColor,.18)*l*uLight*uPower,1.); }`,
+}

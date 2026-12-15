@@ -46,3 +46,9 @@ Choices:
 - Normal, Hacker and Monster modes change colour and expression, and are announced aloud. They do not change permissions.
 - Removed the eye blink and ear twitch.
 - STOP now switches to Normal mode and Resume to Hacker mode, spoken aloud. STOP also survives a restart.
+
+## 2026-12-15: real mouth, greeting, quiet home screen
+- The lips now part to show a hollow, tongue and fangs. Shapes come from the audio: loudness opens the jaw, dark vowels round it,
+  bright vowels widen it, and "s" sounds keep the teeth together. The whole track is sent once and played locally, in time.
+- The cat greets Chief aloud when the app opens. Settings under Voice can turn it off.
+- Home shows only the cat and microphone. Typing, replies and history are under Chat.

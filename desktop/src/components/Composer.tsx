@@ -14,8 +14,28 @@ async function toPng(file: File): Promise<string> {
   return canvas.toDataURL('image/png').split(',')[1]
 }
 
+export const stopReply = () => {
+  const { attempt, conversation } = useStore.getState()
+  return attempt(async () => {
+    await api('voice/interrupt', 'POST')
+    if (conversation) await api(`chat/${conversation}/cancel`, 'POST')
+  })
+}
+
+export function MicButton({ large = false }: { large?: boolean }) {
+  const { voice, online, attempt, conversation } = useStore()
+  const on = voice.mode !== 'off'
+  const label = on ? 'Turn microphone off' : 'Talk to CY3ER CAT'
+  return (
+    <button className={`mic ${large ? 'mic-large' : ''} ${voice.microphone_active ? 'mic-on' : ''}`} aria-pressed={on} disabled={!online} aria-label={label} title={label}
+      onClick={() => attempt(async () => useStore.setState({ voice: await api('voice', 'POST', { mode: on ? 'off' : 'conversation', conversation_id: conversation }) }))}>
+      {on ? <Mic size={large ? 34 : 24} /> : <MicOff size={large ? 34 : 24} />}
+    </button>
+  )
+}
+
 export function Composer() {
-  const { compact, busy, voice, conversation, online, send, attempt, notify } = useStore()
+  const { compact, busy, voice, online, send, notify } = useStore()
   const [text, setText] = useState('')
   const [model, setModel] = useState('auto')
   const [files, setFiles] = useState<{ name: string; image?: string; text?: string }[]>([])
@@ -48,15 +68,6 @@ export function Composer() {
     }
     if (picker.current) picker.current.value = ''
   }
-  const setVoice = (mode: string) => attempt(async () => {
-    const status = await api('voice', 'POST', { mode, conversation_id: conversation })
-    useStore.setState({ voice: status })
-  })
-  const stop = () => attempt(async () => {
-    await api('voice/interrupt', 'POST')
-    if (conversation) await api(`chat/${conversation}/cancel`, 'POST')
-  })
-
   const talking = voice.mode !== 'off'
   return (
     <div className="dock">
@@ -66,10 +77,7 @@ export function Composer() {
         </ul>
       )}
       <div className="flex items-end gap-2">
-        <button className={`mic ${voice.microphone_active ? 'mic-on' : ''}`} aria-pressed={talking} disabled={!online}
-          aria-label={talking ? 'Turn microphone off' : 'Talk to CY3ER CAT'} title={talking ? 'Turn microphone off' : 'Talk'} onClick={() => setVoice(talking ? 'off' : 'conversation')}>
-          {talking ? <Mic size={24} /> : <MicOff size={24} />}
-        </button>
+        <MicButton />
         <textarea
           className="min-h-12 max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-3 text-base outline-none" rows={1} value={text} aria-label="Message"
           placeholder={!online ? 'Waking up...' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : talking ? 'Listening...' : compact ? 'Ask me anything' : 'Ask me anything, in English or Tamil'} disabled={!online}
@@ -81,7 +89,7 @@ export function Composer() {
         <button className="dock-icon" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}><Paperclip size={20} /></button>
         <input ref={picker} type="file" multiple hidden onChange={(e) => attach(e.target.files)} />
         {busy || voice.speaking
-          ? <button className="dock-icon bg-[#6e1829]" aria-label="Stop response" title="Stop" onClick={stop}><Square size={20} /></button>
+          ? <button className="dock-icon bg-[#6e1829]" aria-label="Stop response" title="Stop" onClick={stopReply}><Square size={20} /></button>
           : <button className="dock-icon dock-send" aria-label="Send" title="Send" onClick={submit} disabled={!online || (!text.trim() && !files.length)}><Send size={20} /></button>}
       </div>
       {models.filter((m) => m.enabled && !m.name.includes('embed')).length > 1 && (

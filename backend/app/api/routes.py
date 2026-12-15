@@ -24,6 +24,7 @@ from app.remote.service import addresses, approve_device, pairing, remote, revok
 from app.security import audit, paths, secrets
 from app.security.gateway import Context, Denied, gateway
 from app.voice.engine import engine, microphones, system_voices
+from app.voice.greeting import greet
 
 api = APIRouter(prefix="/api/v1")
 
@@ -40,7 +41,7 @@ SETTINGS: dict[str, Any] = {
     "voice_language": lambda v: v in {"auto", "en", "ta"}, "stt_model": lambda v: v in {"base", "small", "medium", "large-v3-turbo"},
     "tts_engine": lambda v: v in {"system", "openai"}, "openai_voice": lambda v: isinstance(v, str) and v.isalnum(),
     "microphone": lambda v: v is None or isinstance(v, int),
-    "mode": lambda v: v in modes.MODES,
+    "mode": lambda v: v in modes.MODES, "greeting": lambda v: isinstance(v, bool),
     "motion": lambda v: v in {"full", "reduced", "low"},
 }
 
@@ -437,6 +438,11 @@ async def mute(body: dict):
     engine.muted = bool(body.get("muted"))
     audit.record("microphone.muted", muted=engine.muted)
     return engine.status()
+
+
+@api.post("/voice/greet")
+async def say_hello():
+    return {"text": greet()}
 
 
 @api.post("/voice/interrupt")

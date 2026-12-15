@@ -1,13 +1,13 @@
 import { Brain, Check, Hammer, MessageSquare, Mic, Monitor, Settings } from 'lucide-react'
 import { type ComponentType, useState } from 'react'
 import { api } from '../api'
+import { MicButton, stopReply } from '../components/Composer'
 import { Button, Panel, useData } from '../components/ui'
 import { useStore } from '../store'
-import { Transcript } from './Chat'
 
 type Entry = [page: string, title: string, hint: string, icon: ComponentType<{ size?: number }>]
 const LEFT: Entry[] = [
-  ['chats', 'Chats', 'Pick up where we left', MessageSquare],
+  ['chats', 'Chat', 'Type to me and see replies', MessageSquare],
   ['build', 'Build', 'Projects and research', Hammer],
   ['computer', 'My computer', 'Apps and phone access', Monitor],
 ]
@@ -16,7 +16,6 @@ const RIGHT: Entry[] = [
   ['memory', 'Memory', 'What I know about you', Brain],
   ['settings', 'Settings', 'Models and security', Settings],
 ]
-const IDEAS = ['How is my computer doing?', 'Build me a small website', 'Remind me to drink water in 30 minutes', 'வணக்கம்! இன்று என்ன செய்யலாம்?']
 
 function Cards({ side, entries }: { side: 'left' | 'right'; entries: Entry[] }) {
   const go = useStore((s) => s.go)
@@ -70,23 +69,21 @@ function Setup() {
   )
 }
 
+/** Only the cat, its places and the microphone. Conversations live behind Chat. */
 export function Home() {
-  const { messages, stream, busy, send, settings, online } = useStore()
-  const talking = messages.length > 0 || !!stream || busy
-  const setup = online && settings.onboarded === null
+  const { busy, voice, settings, online, compact, go } = useStore()
+  const setup = online && settings.onboarded === null && !compact
+  const places = [...LEFT, ...RIGHT]
   return (
     <div className="pointer-events-none flex h-full min-h-0 flex-col justify-end">
-      {talking ? (
-        <div className="mx-auto flex max-h-[46%] min-h-0 w-full max-w-4xl flex-col"><Transcript /></div>
-      ) : (
-        <>
-          <nav aria-label="Main" className="hidden min-h-0 flex-1 items-center justify-between px-[3vw] lg:flex"><Cards side="left" entries={LEFT} /><Cards side="right" entries={RIGHT} /></nav>
-          <nav aria-label="Main" className="flex flex-wrap justify-center gap-2 px-4 pb-4 lg:hidden">{[...LEFT, ...RIGHT].map(([page, title]) => <button key={page} className="suggest" onClick={() => useStore.getState().go(page)}>{title}</button>)}</nav>
-          {setup ? <div className="px-4 pb-4"><Setup /></div> : (
-            <div className="flex flex-wrap justify-center gap-2 px-4 pb-5">{IDEAS.map((t) => <button key={t} className="suggest" disabled={!online} onClick={() => send(t)}>{t}</button>)}</div>
-          )}
-        </>
-      )}
+      {!compact && <nav aria-label="Main" className="hidden min-h-0 flex-1 items-center justify-between px-[3vw] lg:flex"><Cards side="left" entries={LEFT} /><Cards side="right" entries={RIGHT} /></nav>}
+      {setup && <div className="px-4 pb-4"><Setup /></div>}
+      <nav aria-label="Places" className={`flex flex-wrap justify-center gap-2 px-4 pb-4 ${compact ? '' : 'lg:hidden'}`}>{(compact ? places.slice(0, 1) : places).map(([page, title]) => <button key={page} className="suggest" onClick={() => go(page)}>{title}</button>)}</nav>
+      <div className="pointer-events-auto flex flex-col items-center gap-3 pb-6">
+        <MicButton large />
+        {busy || voice.speaking ? <button className="suggest" onClick={stopReply}>Stop talking</button>
+          : <p className="dim text-sm">{!online ? 'Waking up' : voice.mode === 'off' ? 'Press to talk' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : 'Listening. Press to turn the microphone off'}</p>}
+      </div>
     </div>
   )
 }

@@ -6,7 +6,7 @@ import { openExternal } from '../shell'
 
 const askAgent = (text: string) => {
   const s = useStore.getState()
-  s.go('home')
+  s.go('chats')
   void s.send(text)
 }
 
@@ -69,7 +69,7 @@ function Job({ agent, label, placeholder, button }: { agent: string; label: stri
       void attempt(async () => {
         const { conversation_id } = await api('chat', 'POST', { text: goal, agent })
         await open(conversation_id)
-        go('home')
+        go('chats')
       })
     }}>
       <label className="mb-2 block" htmlFor={agent}>{label}</label>

@@ -6,7 +6,7 @@ const api = vi.fn()
 vi.mock('./api', () => ({ api: (...a: any[]) => api(...a), listen: (_e: any, up: any) => { up(true); return () => {} }, connect: async () => {} }))
 vi.mock('./scene/Scene', () => ({ Scene: () => null }))
 import { App } from './App'
-import { coreState, useStore } from './store'
+import { coreState, mouthNow, sound, useStore } from './store'
 
 const first = useStore.getState()
 const system = { cpu: 5, memory: 50, storage: 40, storage_free: 2e11, stopped: false, running: 0, remote: { running: false }, service: { start_at_login: false }, voice: first.voice }
@@ -23,7 +23,7 @@ afterEach(cleanup)
 test('every place and tab opens, and Escape returns home', async () => {
   render(<App />)
   let pages = 0
-  for (const name of ['Chats', 'Build', 'My computer', 'Voice', 'Memory', 'Settings']) {
+  for (const name of ['Chat', 'Build', 'My computer', 'Voice', 'Memory', 'Settings']) {
     await userEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${name}`) })[0])
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(name)
     const tabs = screen.queryAllByRole('tab')
@@ -35,7 +35,7 @@ test('every place and tab opens, and Escape returns home', async () => {
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
   }
-  expect(pages).toBe(13)
+  expect(pages).toBe(14)
 })
 
 test('first run shows setup until it is dismissed', async () => {
@@ -44,7 +44,7 @@ test('first run shows setup until it is dismissed', async () => {
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: 'Skip' }))
   expect(api).toHaveBeenCalledWith('settings', 'PATCH', { onboarded: true })
-  expect(await screen.findByText('How is my computer doing?')).toBeTruthy()
+  expect(await screen.findByText('Press to talk')).toBeTruthy()
   replies.settings = { onboarded: true }
 })
 
@@ -60,11 +60,37 @@ test('approval shows the action and sends only the chosen decision', async () =>
 
 test('message text survives a failed send', async () => {
   api.mockImplementation(async (path: string, method = 'GET') => { if (method === 'POST') throw new Error('No model'); return replies[path] ?? [] })
+  useStore.setState({ page: 'chats' })
   render(<App />)
   const box = await screen.findByLabelText('Message')
   await userEvent.type(box, 'hello{Enter}')
   expect(await screen.findByText('No model')).toBeTruthy()
   expect((box as HTMLTextAreaElement).value).toBe('hello')
+})
+
+test('home shows no chat until Chat is opened, even during a conversation', async () => {
+  replies['chat/c1'] = { messages: [{ id: 'm', conversation_id: 'c1', role: 'assistant', content: 'Secret reply', meta: {} }], busy: false }
+  useStore.setState({ conversation: 'c1' })
+  render(<App />)
+  await screen.findByText(/CPU 5%/)
+  expect(screen.queryByText('Secret reply')).toBeNull()
+  expect(screen.queryByLabelText('Message')).toBeNull()
+  await userEvent.click(screen.getAllByRole('button', { name: /^Chat/ })[0])
+  expect(await screen.findByText('Secret reply')).toBeTruthy()
+  expect(screen.getByLabelText('Message')).toBeTruthy()
+})
+
+test('opening the app asks for one spoken greeting', async () => {
+  render(<App />)
+  await screen.findByText(/CPU 5%/)
+  expect(api.mock.calls.filter(([path]) => path === 'voice/greet')).toHaveLength(1)
+})
+
+test('mouth plays its shapes in time and rests closed', () => {
+  Object.assign(sound, { lips: [[0, 0], [1, 1]], step: 0.1, started: 1000 })
+  expect(mouthNow(1000)).toEqual([0, 0])
+  expect(mouthNow(1170)[0]).toBeCloseTo(0.5)
+  expect(mouthNow(5000)).toEqual([0, 0])
 })
 
 test('stop button calls emergency stop', async () => {

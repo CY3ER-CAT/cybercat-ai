@@ -63,6 +63,7 @@
   .mic { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%; cursor: pointer; color: #cdeaff; background: radial-gradient(circle at 35% 30%, #1c5f8f, #0a2a44 70%); border: 1px solid #3d8fc4; box-shadow: 0 6px 16px #0009, inset 0 1px #a6ddff55; transition: transform 0.15s; }
   .mic:hover { transform: translateY(-2px); }
   .mic:disabled { opacity: 0.4; }
+  .mic-large { width: 88px; height: 88px; box-shadow: 0 12px 34px #000c, 0 0 0 7px #1c5f8f2e, inset 0 1px #a6ddff66; }
   .mic-on { color: #021018; background: radial-gradient(circle at 35% 30%, #b4f5ff, #1fc9ee 70%); border-color: #b4f5ff; }
   .dock-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 14px; cursor: pointer; }
   .dock-icon:hover { background: #143a56; }

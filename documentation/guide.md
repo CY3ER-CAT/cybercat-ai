@@ -1,9 +1,9 @@
 # Guide
 
 ## Finding things
-Type or press the microphone on the main screen. The six cards open everything else; Back or Escape returns.
+Press the microphone to talk. Open Chat to type and read replies. The six cards open everything else; Back or Escape returns.
 
-Chats | Build: projects, code, research | My computer: control, automation, phone | Voice | Memory: facts, history |
+Chat: conversation, history | Build: projects, code, research | My computer: control, automation, phone | Voice | Memory: facts, history |
 Settings: models, agents, security
 
 If the 3D is too heavy, choose Still 3D or Low resource in Settings.

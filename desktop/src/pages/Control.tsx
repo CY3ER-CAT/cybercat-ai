@@ -34,6 +34,7 @@ export function Voice() {
           <label>Speed<input type="range" className="mt-1 block w-full" min={90} max={320} step={5} defaultValue={settings.voice_rate ?? 185} onPointerUp={(e) => save({ voice_rate: Number(e.currentTarget.value) })} onKeyUp={(e) => save({ voice_rate: Number(e.currentTarget.value) })} /></label>
           <label>Volume<input type="range" className="mt-1 block w-full" min={0} max={1} step={0.05} defaultValue={settings.voice_volume ?? 1} onPointerUp={(e) => save({ voice_volume: Number(e.currentTarget.value) })} onKeyUp={(e) => save({ voice_volume: Number(e.currentTarget.value) })} /></label>
         </div>
+        <Toggle label="Greet me when I open the app" checked={settings.greeting ?? true} onChange={(greeting) => save({ greeting })} />
         <Toggle label="Let me interrupt by talking" hint="Use headphones, or I may hear my own voice." checked={!!settings.barge_in} onChange={(barge_in) => save({ barge_in })} />
         <div className="mt-2 flex gap-2">
           <Button onClick={() => attempt(() => api('voice/speak', 'POST', { text: "Hey Chief! I'm right here. What are we creating today?" }))}>Test English</Button>

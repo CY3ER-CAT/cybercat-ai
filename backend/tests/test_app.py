@@ -215,18 +215,24 @@ def test_segmenter_finds_one_utterance():
     assert len(found) == 1 and 1.4 < len(found[0]) / RATE < 2.8
 
 
-def test_lips_follow_real_loudness(tmp_path):
+def test_mouth_follows_the_audio(tmp_path):
     import wave
 
-    from app.voice.engine import _envelope
-    tone = (np.sin(np.arange(8000) / 5) * 12000).astype(np.int16)
+    from app.voice.engine import mouth_shapes
+    t = np.arange(8000) / 16000
+    quiet, oh, ee = np.zeros(8000), np.sin(2 * np.pi * 450 * t), np.sin(2 * np.pi * 2200 * t)
+    hiss = np.sin(2 * np.pi * 6000 * t)
     with wave.open(str(tmp_path / "a.wav"), "wb") as f:
         f.setparams((1, 2, 16000, 0, "NONE", ""))
-        f.writeframes(np.concatenate([np.zeros(8000, np.int16), tone]).tobytes())
-    levels = _envelope(tmp_path / "a.wav")
-    assert len(levels) == 20 and levels[2] == 0 and levels[15] > 0.2
+        f.writeframes((np.concatenate([quiet, oh, ee, hiss]) * 12000).astype(np.int16).tobytes())
+    shapes = mouth_shapes(tmp_path / "a.wav")
+    closed, rounded, wide, teeth = (shapes[i] for i in (5, 18, 30, 43))
+    assert closed[0] == 0
+    assert rounded[0] > 0.8 and rounded[1] < -0.5
+    assert wide[0] > 0.8 and wide[1] > 0.5
+    assert teeth[0] < 0.4
     (tmp_path / "b.wav").write_bytes(b"not audio")
-    assert _envelope(tmp_path / "b.wav") == []
+    assert mouth_shapes(tmp_path / "b.wav") == []
 
 
 async def test_interrupting_drops_prepared_speech(monkeypatch):
@@ -281,6 +287,21 @@ async def test_mode_is_announced_without_asking_the_model(ai, monkeypatch):
     fake = ai()
     assert await orchestrator.chat(conversation(), "hacker mode") == "Hacker mode activated, Chief."
     assert spoken == ["Hacker mode activated, Chief."] and not fake.seen
+
+
+def test_greeting_speaks_once_per_opening(monkeypatch):
+    from app.voice import greeting
+    spoken = []
+    monkeypatch.setattr(main.engine.speaker, "say", spoken.append)
+    monkeypatch.setattr(greeting, "_last", 0.0)
+    assert "Chief" in greeting.greet()
+    assert greeting.greet() is None
+    assert len(spoken) == 1 and "Cyber Cat" in spoken[0]
+    monkeypatch.setattr(greeting, "_last", 0.0)
+    set_pref("greeting", False)
+    assert greeting.greet() is None
+    assert greeting.compose(8, False).startswith("Good morning") and greeting.compose(13, False).startswith("Good afternoon")
+    assert greeting.compose(22, True).startswith("Good evening") and "Resume" in greeting.compose(22, True)
 
 
 # --- desktop API ---

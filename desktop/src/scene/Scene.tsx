@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing'
 import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { type CoreState, coreState, type Mode, MODES, sound, useStore } from '../store'
+import { type CoreState, coreState, type Mode, MODES, mouthNow, useStore } from '../store'
 import { catHead } from './catGeometry'
 import * as glsl from './shaders'
 
@@ -33,7 +33,7 @@ const styled = (state: CoreState) => {
 const pointer = { x: 0, y: 0 }
 const damp = THREE.MathUtils.damp
 
-type Uniforms = Record<'uTime' | 'uFlow' | 'uMouth' | 'uEars' | 'uEnergy' | 'uPower' | 'uOpen' | 'uPupil', { value: number }> & { uColor: { value: THREE.Color }; uLook: { value: THREE.Vector2 } }
+type Uniforms = Record<'uTime' | 'uFlow' | 'uWide' | 'uMouth' | 'uEars' | 'uEnergy' | 'uPower' | 'uOpen' | 'uPupil', { value: number }> & { uColor: { value: THREE.Color }; uLook: { value: THREE.Vector2 } }
 
 const glow = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } as const
 
@@ -84,6 +84,7 @@ function Cat({ u, animate }: { u: Uniforms; animate: boolean }) {
   return (
     <group ref={group}>
       <mesh geometry={solid} material={skin} />
+      {MOUTH.map((part, i) => <MouthPart key={i} part={part} u={u} />)}
       <points geometry={cloud} material={sparks} />
       {[-1, 1].map((side) => (
         <mesh key={side} position={[side * 0.385, 0.1, 0.83]} rotation={[-0.06, side * 0.36, side * 0.2]} material={iris}>
@@ -96,6 +97,31 @@ function Cat({ u, animate }: { u: Uniforms; animate: boolean }) {
       <lineSegments geometry={whiskers}><lineBasicMaterial ref={whisker} transparent opacity={0.55} depthWrite={false} /></lineSegments>
     </group>
   )
+}
+
+type Part = { tint: string; light: number; jaw?: boolean; hollow?: boolean; side?: THREE.Side; build: () => THREE.BufferGeometry }
+const ball = (x: number, y: number, z: number, sx: number, sy: number, sz: number) => () => new THREE.SphereGeometry(1, 32, 20).scale(sx, sy, sz).translate(x, y, z)
+const fang = (x: number, y: number, z: number, r: number, h: number, up = false) => () => {
+  const g = new THREE.ConeGeometry(r, h, 10)
+  if (!up) g.rotateX(Math.PI)
+  return g.translate(x, y, z)
+}
+const MOUTH: Part[] = [
+  { tint: '#1a0410', light: 0.55, hollow: true, side: THREE.BackSide, build: ball(0, -0.42, 0.46, 0.3, 0.19, 0.38) },
+  { tint: '#d8436a', light: 0.7, jaw: true, build: ball(0, -0.5, 0.56, 0.12, 0.022, 0.21) },
+  ...[-1, 1].map((s): Part => ({ tint: '#ffffff', light: 1.1, build: fang(s * 0.115, -0.5, 0.79, 0.022, 0.1) })),
+  ...[-0.06, -0.02, 0.02, 0.06].map((x): Part => ({ tint: '#ffffff', light: 0.8, build: fang(x, -0.47, 0.83, 0.014, 0.035) })),
+  ...[-1, 1].map((s): Part => ({ tint: '#ffffff', light: 0.95, jaw: true, build: fang(s * 0.085, -0.475, 0.75, 0.016, 0.06, true) })),
+]
+
+function MouthPart({ part, u }: { part: Part; u: Uniforms }) {
+  const geometry = useMemo(part.build, [part])
+  const material = useMemo(() => new THREE.ShaderMaterial({
+    vertexShader: glsl.mouth.vertex, fragmentShader: glsl.mouth.fragment, side: part.side ?? THREE.FrontSide,
+    uniforms: { ...u, uPart: { value: part.hollow ? 2 : part.jaw ? 1 : 0 }, uTint: { value: new THREE.Color(part.tint) }, uLight: { value: part.light } },
+  }), [part, u])
+  useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+  return <mesh geometry={geometry} material={material} />
 }
 
 /** A ring of separate plates, like machined reactor parts. */
@@ -162,12 +188,11 @@ function Machine({ u }: { u: Uniforms }) {
 }
 
 /** Where the camera sits for each layout. */
-export type View = 'home' | 'talk' | 'panel' | 'compact'
+export type View = 'home' | 'panel' | 'compact'
 const SHOT: Record<View, { x: number; y: number; z: number; aim: number }> = {
   home: { x: 0, y: 0.5, z: 8.5, aim: -0.14 },
-  talk: { x: 0, y: 0.5, z: 9.9, aim: -1.0 },
   panel: { x: 2.35, y: 0.35, z: 8.6, aim: -0.1 },
-  compact: { x: 0, y: 0.45, z: 6.2, aim: -0.95 },
+  compact: { x: 0, y: 0.45, z: 5.4, aim: -0.35 },
 }
 
 function Director({ u, view, animate }: { u: Uniforms; view: View; animate: boolean }) {
@@ -203,12 +228,13 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
     u.uEnergy.value = damp(u.uEnergy.value, look.energy, 2.5, delta)
     if (animate) u.uFlow.value += delta * 0.25
     u.uPower.value = damp(u.uPower.value, look.power, 3, delta)
-    u.uMouth.value = damp(u.uMouth.value, animate && s.voice.speaking ? Math.min(sound.speech * 5, 1) : 0, 22, delta)
+    const [open, shape] = animate ? mouthNow() : [0, 0]
+    u.uMouth.value = damp(u.uMouth.value, open, open > u.uMouth.value ? 34 : 24, delta) // opens faster than it closes
+    u.uWide.value = damp(u.uWide.value, shape * Math.min(1, open * 2), 18, delta)
     u.uEars.value = damp(u.uEars.value, face.ears, 3, delta)
     u.uPupil.value = damp(u.uPupil.value, face.pupil, 5, delta)
     u.uLook.value.set(pointer.x, pointer.y)
-    const open = current === 'offline' ? 0.25 : 1
-    u.uOpen.value = damp(u.uOpen.value, open, 30, delta)
+    u.uOpen.value = damp(u.uOpen.value, current === 'offline' ? 0.25 : 1, 30, delta)
 
     const shot = SHOT[view]
     // Narrow windows need more distance to fit the head.
@@ -240,7 +266,7 @@ export function Scene({ view }: { view: View }) {
   const motion = useStore((s) => s.settings.motion ?? 'full')
   const animate = motion === 'full' && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const u = useMemo<Uniforms>(() => ({
-    uTime: { value: 1 }, uFlow: { value: 1 }, uMouth: { value: 0 }, uEars: { value: 0 }, uEnergy: { value: 0 }, uPower: { value: 0 }, uOpen: { value: 0 }, uPupil: { value: 0.4 },
+    uTime: { value: 1 }, uFlow: { value: 1 }, uMouth: { value: 0 }, uWide: { value: 0 }, uEars: { value: 0 }, uEnergy: { value: 0 }, uPower: { value: 0 }, uOpen: { value: 0 }, uPupil: { value: 0.4 },
     uColor: { value: new THREE.Color('#1d9bff') }, uLook: { value: new THREE.Vector2() },
   }), [])
   useEffect(() => {
