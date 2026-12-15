@@ -1,40 +1,13 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { Button, Empty, Panel, Toggle, useData, when } from '../components/ui'
-import { Reactor } from '../components/Reactor'
 import { useStore } from '../store'
 import { openExternal } from '../shell'
 
 const askAgent = (text: string) => {
   const s = useStore.getState()
-  s.go('chat')
+  s.go('home')
   void s.send(text)
-}
-
-export function Dashboard() {
-  const { go, send } = useStore()
-  const { data: tasks, state } = useData<any[]>('tasks', [])
-  const { data: work, state: workState } = useData<any[]>('agents/tasks', [])
-  const open = tasks.filter((t) => t.status !== 'done')
-  const ideas = ['How is my computer doing?', 'What is on my task list?', 'வணக்கம்! இன்று என்ன செய்யலாம்?']
-  return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
-      <Reactor className="h-[min(44vh,400px)]" />
-      <div className="flex flex-wrap justify-center gap-2">
-        {ideas.map((t) => <Button key={t} onClick={() => { go('chat'); void send(t) }}>{t}</Button>)}
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Panel title="Your tasks" action={<Button onClick={() => go('projects')}>View all</Button>}>
-          {open.slice(0, 5).map((t) => <div className="row" key={t.id}><span>{t.title}</span>{t.due_at && <span className="dim text-sm">{when(t.due_at)}</span>}</div>)}
-          {!open.length && <Empty state={state}>Nothing due. Say "remind me to..." to add one.</Empty>}
-        </Panel>
-        <Panel title="Recent work" action={<Button onClick={() => go('history')}>View all</Button>}>
-          {work.slice(0, 5).map((t) => <div className="row" key={t.id}><span className="truncate">{t.goal}</span><span className="dim text-sm">{t.status}</span></div>)}
-          {!work.length && <Empty state={workState}>Jobs you give me appear here.</Empty>}
-        </Panel>
-      </div>
-    </div>
-  )
 }
 
 export function Projects() {
@@ -96,7 +69,7 @@ function Job({ agent, label, placeholder, button }: { agent: string; label: stri
       void attempt(async () => {
         const { conversation_id } = await api('chat', 'POST', { text: goal, agent })
         await open(conversation_id)
-        go('chat')
+        go('home')
       })
     }}>
       <label className="mb-2 block" htmlFor={agent}>{label}</label>

@@ -1,23 +1,20 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { Button, Empty, Panel, Toggle, useData, when } from '../components/ui'
-import { Reactor } from '../components/Reactor'
 import { appPath } from '../shell'
 import { useStore } from '../store'
-import { Transcript } from './Chat'
 
 const save = (changes: Record<string, unknown>) =>
   useStore.getState().attempt(async () => useStore.setState({ settings: await api('settings', 'PATCH', changes) }))
 
 export function Voice() {
-  const { voice, settings, attempt, conversation, messages } = useStore()
+  const { voice, settings, attempt, conversation } = useStore()
   const { data } = useData<any>('voice', { microphones: [], voices: [] })
   const mode = (next: string) => attempt(async () => useStore.setState({ voice: await api('voice', 'POST', { mode: next, conversation_id: conversation }) }))
   const voices = (language: string) => [...new Set<string>(data.voices.filter((v: any) => v.language.startsWith(language)).map((v: any) => v.name))]
   return (
     <>
       <Panel>
-        <Reactor className="h-56" />
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           {voice.mode === 'off' ? (
             <><Button kind="primary" onClick={() => mode('conversation')}>Start talking</Button><Button onClick={() => mode('wake')}>Wait for "Hey Cyber Cat"</Button></>
@@ -28,7 +25,6 @@ export function Voice() {
         <p className="dim mt-3 text-center text-sm">Speech is recognised on this computer. Audio is never saved, and speech without the wake phrase is discarded.</p>
         {data.error && <p className="mt-2 text-center text-rose-300">{data.error}</p>}
       </Panel>
-      {messages.length > 0 && <Panel title="Conversation"><div className="flex max-h-80 flex-col"><Transcript /></div></Panel>}
       <Panel title="Voice settings">
         <div className="grid gap-4 sm:grid-cols-2">
           <label>English voice<select className="select mt-1 block w-full" value={settings.voice_en ?? 'Rishi'} onChange={(e) => save({ voice_en: e.target.value })}>{voices('en').map((v) => <option key={v}>{v}</option>)}</select></label>
@@ -202,7 +198,7 @@ export function Settings() {
         <Toggle label="Allow cloud models" hint="When off, every conversation stays on this computer." checked={!!settings.allow_cloud} onChange={(allow_cloud) => save({ allow_cloud })} />
         {providers.data.map((p) => (
           <div className="row flex-wrap" key={p.id}>
-            <div><strong>{p.name}</strong> <span className="dim text-sm">{p.local ? 'On this computer' : p.has_key ? 'Key saved' : 'No key'}</span></div>
+            <div><strong>{({ ollama: 'Ollama', openai: 'OpenAI', gemini: 'Google Gemini', anthropic: 'Anthropic' } as Record<string, string>)[p.name] ?? p.name}</strong> <span className="dim text-sm">{p.local ? 'On this computer' : p.has_key ? 'Key saved' : 'No key'}</span></div>
             <div className="flex flex-wrap items-center gap-2">
               {!p.local && <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); if (await change(() => api(`providers/${p.name}`, 'PATCH', { api_key: keys[p.name], enabled: true }), 'Key saved in your system credential store')) setKeys({ ...keys, [p.name]: '' }) }}>
                 <input className="field" type="password" autoComplete="off" placeholder={p.has_key ? 'Replace key' : 'API key'} aria-label={`${p.name} API key`} value={keys[p.name] ?? ''} onChange={(e) => setKeys({ ...keys, [p.name]: e.target.value })} required minLength={8} /><Button type="submit">Save key</Button>

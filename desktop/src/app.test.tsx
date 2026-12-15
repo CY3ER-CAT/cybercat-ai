@@ -4,13 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const api = vi.fn()
 vi.mock('./api', () => ({ api: (...a: any[]) => api(...a), listen: (_e: any, up: any) => { up(true); return () => {} }, connect: async () => {} }))
-vi.mock('./components/Reactor', () => ({ Reactor: () => null }))
+vi.mock('./scene/Scene', () => ({ Scene: () => null }))
 import { App } from './App'
 import { coreState, useStore } from './store'
 
 const first = useStore.getState()
 const system = { cpu: 5, memory: 50, storage: 40, storage_free: 2e11, stopped: false, running: 0, remote: { running: false }, service: { start_at_login: false }, voice: first.voice }
-const replies: Record<string, any> = { system, settings: {}, remote: { running: false, addresses: [] }, voice: { microphones: [], voices: [] }, 'security/audit': { integrity: { ok: true }, entries: [] }, 'computer/permissions': {} }
+const replies: Record<string, any> = { system, settings: { onboarded: true }, remote: { running: false, addresses: [] }, voice: { microphones: [], voices: [] }, 'security/audit': { integrity: { ok: true }, entries: [] }, 'computer/permissions': {} }
 const approval = { id: 'a1', tool: 'trash', level: 5, action: 'Move /x to the Trash', reason: 'clean up', target: '/x', files: ['/x'], commands: [], preview: '', expected: '', origin: 'local' }
 
 beforeEach(() => {
@@ -20,19 +20,37 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-test('every page opens', async () => {
+test('every place and tab opens, and Escape returns home', async () => {
   render(<App />)
-  const buttons = screen.getAllByRole('button').filter((b) => b.closest('nav'))
-  expect(buttons).toHaveLength(14)
-  for (const button of buttons) {
-    await userEvent.click(button)
-    expect(button.getAttribute('aria-current')).toBe('page')
+  let pages = 0
+  for (const name of ['Chats', 'Build', 'My computer', 'Voice', 'Memory', 'Settings']) {
+    await userEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${name}`) })[0])
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(name)
+    const tabs = screen.queryAllByRole('tab')
+    for (const tab of tabs) {
+      await userEvent.click(tab)
+      expect(tab.getAttribute('aria-selected')).toBe('true')
+    }
+    pages += tabs.length || 1
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
   }
+  expect(pages).toBe(13)
+})
+
+test('first run shows setup until it is dismissed', async () => {
+  replies.settings = { onboarded: null }
+  api.mockImplementation(async (path: string, method = 'GET') => (method === 'PATCH' ? { onboarded: true } : (replies[path] ?? [])))
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Skip' }))
+  expect(api).toHaveBeenCalledWith('settings', 'PATCH', { onboarded: true })
+  expect(await screen.findByText('How is my computer doing?')).toBeTruthy()
+  replies.settings = { onboarded: true }
 })
 
 test('approval shows the action and sends only the chosen decision', async () => {
   render(<App />)
-  await screen.findByText(/GB free/)
+  await screen.findByText(/CPU 5%/)
   useStore.getState().handle({ type: 'approval', approval })
   expect(await screen.findByText('Move /x to the Trash')).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Reject', hidden: true }))

@@ -213,6 +213,20 @@ def test_segmenter_finds_one_utterance():
     assert len(found) == 1 and 1.4 < len(found[0]) / RATE < 2.8
 
 
+def test_lips_follow_real_loudness(tmp_path):
+    import wave
+
+    from app.voice.engine import _envelope
+    tone = (np.sin(np.arange(8000) / 5) * 12000).astype(np.int16)
+    with wave.open(str(tmp_path / "a.wav"), "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", ""))
+        f.writeframes(np.concatenate([np.zeros(8000, np.int16), tone]).tobytes())
+    levels = _envelope(tmp_path / "a.wav")
+    assert len(levels) == 20 and levels[2] == 0 and levels[15] > 0.2
+    (tmp_path / "b.wav").write_bytes(b"not audio")
+    assert _envelope(tmp_path / "b.wav") == []
+
+
 # --- desktop API ---
 @pytest.fixture
 def client(ai, monkeypatch):

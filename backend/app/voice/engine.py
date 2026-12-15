@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 from pathlib import Path
 
 import httpx
@@ -66,6 +67,20 @@ class Recognizer:
                                                  initial_prompt="Hey Cyber Cat." if language == "en" else None)
             text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
         return text.strip(), language
+
+
+def _envelope(path: Path) -> list[float]:
+    """Loudness of a 16-bit WAV every 50 ms. Empty if the format is something else."""
+    try:
+        with wave.open(str(path)) as file:
+            if file.getsampwidth() != 2:
+                return []
+            step = int(file.getframerate() * 0.05) * file.getnchannels()
+            samples = np.frombuffer(file.readframes(file.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    except (wave.Error, EOFError):
+        return []
+    usable = samples[: len(samples) // step * step].reshape(-1, step)
+    return [round(float(v), 3) for v in np.sqrt(np.mean(usable**2, axis=1))]
 
 
 class Speaker:
@@ -138,11 +153,22 @@ class Speaker:
             argv = ["/usr/bin/afplay", "-v", str(get_pref("voice_volume", 1.0)), str(path)]
         else:
             argv = [sys.executable, "-c", "import sys,winsound;winsound.PlaySound(sys.argv[1],winsound.SND_FILENAME)", str(path)]
+        loudness = _envelope(path)
         self.process = await asyncio.create_subprocess_exec(*argv)
+        lips = asyncio.create_task(self._lips(loudness))
         try:
             await self.process.wait()
         finally:
+            lips.cancel()
             self.process = None
+            bus.publish("speech", value=0)
+
+    @staticmethod
+    async def _lips(loudness: list[float]) -> None:
+        """Publish how loud the voice is right now, so the on-screen mouth follows the real audio."""
+        for value in loudness:
+            bus.publish("speech", value=value)
+            await asyncio.sleep(0.05)
 
     def stop(self) -> None:
         while not self.queue.empty():

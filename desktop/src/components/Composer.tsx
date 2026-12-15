@@ -15,7 +15,7 @@ async function toPng(file: File): Promise<string> {
 }
 
 export function Composer() {
-  const { busy, voice, conversation, online, send, attempt, notify } = useStore()
+  const { compact, busy, voice, conversation, online, send, attempt, notify } = useStore()
   const [text, setText] = useState('')
   const [model, setModel] = useState('auto')
   const [files, setFiles] = useState<{ name: string; image?: string; text?: string }[]>([])
@@ -57,42 +57,41 @@ export function Composer() {
     if (conversation) await api(`chat/${conversation}/cancel`, 'POST')
   })
 
+  const talking = voice.mode !== 'off'
   return (
-    <footer className="border-t border-line px-4 py-3">
+    <div className="dock">
       {files.length > 0 && (
-        <ul className="mb-2 flex flex-wrap gap-2">
+        <ul className="flex flex-wrap gap-2 px-2 pb-2">
           {files.map((f, i) => <li key={i}><button className="chip" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, n) => n !== i))}>{f.name} ×</button></li>)}
         </ul>
       )}
       <div className="flex items-end gap-2">
-        <button className="icon" aria-label="Attach files" onClick={() => picker.current?.click()}><Paperclip size={18} /></button>
-        <input ref={picker} type="file" multiple hidden onChange={(e) => attach(e.target.files)} />
+        <button className={`mic ${voice.microphone_active ? 'mic-on' : ''}`} aria-pressed={talking} disabled={!online}
+          aria-label={talking ? 'Turn microphone off' : 'Talk to CY3ER CAT'} title={talking ? 'Turn microphone off' : 'Talk'} onClick={() => setVoice(talking ? 'off' : 'conversation')}>
+          {talking ? <Mic size={24} /> : <MicOff size={24} />}
+        </button>
         <textarea
-          className="field max-h-40 min-h-11 flex-1 resize-none" rows={1} value={text} aria-label="Message"
-          placeholder={online ? 'Message CY3ER CAT in English or Tamil' : 'Waiting for the service...'} disabled={!online}
+          className="min-h-12 max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-3 text-base outline-none" rows={1} value={text} aria-label="Message"
+          placeholder={!online ? 'Waking up...' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : talking ? 'Listening...' : compact ? 'Ask me anything' : 'Ask me anything, in English or Tamil'} disabled={!online}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() }
           }}
         />
-        <button className={`icon ${voice.microphone_active ? 'icon-live' : ''}`} aria-pressed={voice.mode !== 'off'}
-          aria-label={voice.mode === 'off' ? 'Start voice conversation' : 'Turn microphone off'}
-          onClick={() => setVoice(voice.mode === 'off' ? 'conversation' : 'off')}>
-          {voice.mode === 'off' ? <MicOff size={18} /> : <Mic size={18} />}
-        </button>
+        <button className="dock-icon" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}><Paperclip size={20} /></button>
+        <input ref={picker} type="file" multiple hidden onChange={(e) => attach(e.target.files)} />
         {busy || voice.speaking
-          ? <button className="icon icon-danger" aria-label="Stop response" onClick={stop}><Square size={18} /></button>
-          : <button className="icon icon-primary" aria-label="Send" onClick={submit} disabled={!online || (!text.trim() && !files.length)}><Send size={18} /></button>}
+          ? <button className="dock-icon bg-[#6e1829]" aria-label="Stop response" title="Stop" onClick={stop}><Square size={20} /></button>
+          : <button className="dock-icon dock-send" aria-label="Send" title="Send" onClick={submit} disabled={!online || (!text.trim() && !files.length)}><Send size={20} /></button>}
       </div>
-      <div className="mt-2 flex items-center justify-between gap-3 text-sm">
-        <label className="dim flex items-center gap-2">Model
+      {models.filter((m) => m.enabled && !m.name.includes('embed')).length > 1 && (
+        <label className="dim flex items-center justify-end gap-2 px-2 pt-1 text-sm">Model
           <select className="select" value={model} onChange={(e) => setModel(e.target.value)}>
             <option value="auto">Automatic</option>
             {models.filter((m) => m.enabled && !m.name.includes('embed')).map((m) => <option key={m.key} value={m.key}>{m.name}{m.local ? '' : ' (cloud)'}</option>)}
           </select>
         </label>
-        {voice.microphone_active && <span className="flex items-center gap-2 text-cyan-300"><span className="live-dot" />Microphone on{voice.mode === 'wake' && ': say "Hey Cyber Cat"'}</span>}
-      </div>
-    </footer>
+      )}
+    </div>
   )
 }

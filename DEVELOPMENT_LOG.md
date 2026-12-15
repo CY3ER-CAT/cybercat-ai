@@ -16,3 +16,10 @@ Choices:
 - The wake phrase is found by transcribing short bursts of speech. It needs no custom training but uses more power than a
   dedicated wake-word model.
 - Separate name, port and data folder from the existing `com.cy3ercat.jarvis-*` services, which were not touched.
+
+## 2026-12-15: 3D interface and simpler navigation
+- Replaced the dashboard with a full-window scene in `desktop/src/scene`. The cat is sculpted in code, with no model files.
+- 14 menu items became six places with tabs, plus a first-run checklist.
+- The mouth follows the real loudness of the spoken audio.
+- Rendering drops to 30 fps while the AI is working, because both share the GPU, and pauses when the window is hidden.
+- Shader materials are created directly: React Three Fiber copies a `uniforms` prop, which left the cat black.

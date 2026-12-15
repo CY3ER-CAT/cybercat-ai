@@ -10,7 +10,7 @@ researches the web, remembers what you tell it, and operates your desktop. It as
 1. Open the [Ollama](https://ollama.com) app, then run `ollama pull qwen3.5:9b` and `ollama pull qwen3-embedding:0.6b`.
 2. Run `scripts/build-mac.sh` (needs uv, Node 22+ and Rust), then open the `.dmg` in
    `desktop/src-tauri/target/release/bundle/dmg` and drag CY3ER CAT to Applications.
-3. Open Computer Control in the app and grant Accessibility and Screen Recording when asked.
+3. Follow the short checklist in the app and grant Accessibility and Screen Recording when asked.
 
 The app is signed for local use only. Sharing it with other people needs an Apple Developer ID and notarisation.
 

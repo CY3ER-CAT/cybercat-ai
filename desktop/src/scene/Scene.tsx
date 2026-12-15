@@ -1,0 +1,252 @@
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing'
+import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react'
+import * as THREE from 'three'
+import { type CoreState, coreState, useStore } from '../store'
+import { catHead } from './catGeometry'
+import * as glsl from './shaders'
+
+/** How the cat looks and behaves in each state. */
+export const LOOK: Record<CoreState, { color: string; energy: number; spin: number; ears: number; pupil: number; power: number }> = {
+  idle: { color: '#1d9bff', energy: 0.08, spin: 0.15, ears: 0, pupil: 0.24, power: 1 },
+  listening: { color: '#1fe0ff', energy: 0.3, spin: 0.3, ears: -0.6, pupil: 0.85, power: 1.1 },
+  thinking: { color: '#7a6bff', energy: 0.75, spin: 1.7, ears: 0.15, pupil: 0.2, power: 1.05 },
+  speaking: { color: '#35c8ff', energy: 0.4, spin: 0.5, ears: 0, pupil: 0.32, power: 1.15 },
+  working: { color: '#19d3c5', energy: 0.65, spin: 1.1, ears: 0.1, pupil: 0.3, power: 1.1 },
+  approval: { color: '#ffab2e', energy: 0.35, spin: 0.25, ears: -0.4, pupil: 0.7, power: 1.1 },
+  error: { color: '#ff3b5c', energy: 0.1, spin: 0.05, ears: 1, pupil: 0.15, power: 0.95 },
+  offline: { color: '#57708a', energy: 0, spin: 0.02, ears: 0.7, pupil: 0.3, power: 0.45 },
+}
+
+const pointer = { x: 0, y: 0 }
+const damp = THREE.MathUtils.damp
+
+type Uniforms = Record<'uTime' | 'uMouth' | 'uEars' | 'uEnergy' | 'uPower' | 'uOpen' | 'uPupil', { value: number }> & { uColor: { value: THREE.Color }; uLook: { value: THREE.Vector2 } }
+
+const glow = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } as const
+
+/** Built directly because R3F copies a `uniforms` prop, which would cut the materials off from live updates. */
+function useShader(source: { vertex: string; fragment: string }, u: Uniforms, options: THREE.ShaderMaterialParameters = {}) {
+  const material = useMemo(() => new THREE.ShaderMaterial({ vertexShader: source.vertex, fragmentShader: source.fragment, uniforms: u, ...options }), [source, u])
+  useEffect(() => () => material.dispose(), [material])
+  return material
+}
+
+function Cat({ u }: { u: Uniforms }) {
+  const group = useRef<THREE.Group>(null)
+  const solid = useMemo(() => catHead(56), [])
+  const cloud = useMemo(() => {
+    const geometry = catHead(22)
+    const count = geometry.getAttribute('position').count
+    geometry.setAttribute('aSeed', new THREE.BufferAttribute(Float32Array.from({ length: count }, Math.random), 1))
+    return geometry
+  }, [])
+  const whiskers = useMemo(() => {
+    const points: number[] = []
+    for (const side of [-1, 1]) for (const [y, rise] of [[-0.24, 0.16], [-0.31, 0.0], [-0.38, -0.16]]) {
+      const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(side * 0.3, y, 0.93), new THREE.Vector3(side * 0.85, y + rise * 0.8, 1.05), new THREE.Vector3(side * 1.42, y + rise - 0.07, 0.72))
+      const line = curve.getPoints(14)
+      for (let i = 1; i < line.length; i++) points.push(...line[i - 1].toArray(), ...line[i].toArray())
+    }
+    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+  }, [])
+  useEffect(() => () => [solid, cloud, whiskers].forEach((g) => g.dispose()), [solid, cloud, whiskers])
+  const whisker = useRef<THREE.LineBasicMaterial>(null)
+  const skin = useShader(glsl.head, u)
+  const sparks = useShader(glsl.dots, u, glow)
+  const iris = useShader(glsl.eye, u, { transparent: true, depthWrite: false, side: THREE.DoubleSide })
+  const nose = useShader(glsl.nose, u)
+
+  useFrame((_, delta) => {
+    const g = group.current!
+    const t = u.uTime.value
+    const thinking = coreState(useStore.getState()) === 'thinking'
+    g.rotation.y = damp(g.rotation.y, pointer.x * 0.5 + Math.sin(t * 0.35) * 0.07, 4, delta)
+    g.rotation.x = damp(g.rotation.x, -pointer.y * 0.22 + (thinking ? -0.12 : 0), 4, delta)
+    g.rotation.z = damp(g.rotation.z, thinking ? 0.12 : Math.sin(t * 0.5) * 0.025, 3, delta)
+    g.position.y = Math.sin(t * 0.9) * 0.05
+    whisker.current?.color.copy(u.uColor.value)
+  })
+
+  return (
+    <group ref={group}>
+      <mesh geometry={solid} material={skin} />
+      <points geometry={cloud} material={sparks} />
+      {[-1, 1].map((side) => (
+        <mesh key={side} position={[side * 0.385, 0.1, 0.83]} rotation={[-0.06, side * 0.36, side * 0.2]} material={iris}>
+          <planeGeometry args={[0.56, 0.56]} />
+        </mesh>
+      ))}
+      <mesh position={[0, -0.16, 1.07]} rotation={[Math.PI * 0.9, 0, 0]} scale={[1.25, 0.8, 0.6]} material={nose}>
+        <coneGeometry args={[0.07, 0.1, 3, 1]} />
+      </mesh>
+      <lineSegments geometry={whiskers}><lineBasicMaterial ref={whisker} transparent opacity={0.55} depthWrite={false} /></lineSegments>
+    </group>
+  )
+}
+
+/** A ring of separate plates, like machined reactor parts. */
+function Ring({ radius, width, parts, gap, depth = 0.03, material }: { radius: number; width: number; parts: number; gap: number; depth?: number; material: THREE.Material }) {
+  const geometry = useMemo(() => {
+    const arc = ((Math.PI * 2) / parts) * (1 - gap)
+    const shape = new THREE.Shape()
+    shape.absarc(0, 0, radius + width, 0, arc, false)
+    shape.absarc(0, 0, radius, arc, 0, true)
+    return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: Math.ceil(90 / parts) + 2 })
+  }, [radius, width, parts, gap, depth])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  return <>{Array.from({ length: parts }, (_, i) => <mesh key={i} geometry={geometry} material={material} rotation={[0, 0, (i / parts) * Math.PI * 2]} />)}</>
+}
+
+function Machine({ u }: { u: Uniforms }) {
+  const spin = useRef<(THREE.Group | null)[]>([])
+  const bright = useMemo(() => new THREE.MeshBasicMaterial({ ...glow, opacity: 0.9, side: THREE.DoubleSide }), [])
+  const mid = useMemo(() => new THREE.MeshBasicMaterial({ ...glow, opacity: 0.22, side: THREE.DoubleSide }), [])
+  const metal = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0d1a28', metalness: 0.9, roughness: 0.35 }), [])
+  const dust = useMemo(() => {
+    const data = new Float32Array(700 * 3)
+    for (let i = 0; i < data.length; i += 3) data.set([(Math.random() - 0.5) * 15, Math.random() * 7 - 2, Math.random() * -9 + 3.5], i)
+    return data
+  }, [])
+  const specks = useRef<THREE.Points>(null)
+  const light = useRef<THREE.PointLight>(null)
+  const beam = useShader(glsl.beam, u, { ...glow, side: THREE.DoubleSide })
+  const ground = useShader(glsl.floor, u, glow)
+  useFrame((_, delta) => {
+    const look = LOOK[coreState(useStore.getState())]
+    for (const m of [bright, mid]) m.color.copy(u.uColor.value).multiplyScalar(u.uPower.value)
+    light.current?.color.copy(u.uColor.value)
+    const turns = [0.5, -0.3, 0.8, -0.55, 0.25]
+    spin.current.forEach((g, i) => g && (g.rotation.z += Math.min(delta, 0.05) * look.spin * turns[i]))
+    if (specks.current) specks.current.rotation.y = Math.sin(u.uTime.value * 0.04) * 0.2
+  })
+  const ref = (i: number) => (g: THREE.Group | null) => void (spin.current[i] = g)
+  const flat: [number, number, number] = [-Math.PI / 2, 0, 0]
+  return (
+    <>
+      <ambientLight intensity={0.5} /><directionalLight position={[-3, 5, 4]} intensity={1.5} color="#bfe2ff" /><pointLight ref={light} position={[0, -1.2, 0.5]} intensity={14} distance={7} />
+      {/* Halo behind the head */}
+      <group position={[0, 0.15, -1.1]}>
+        <group ref={ref(0)}><Ring radius={1.72} width={0.03} parts={3} gap={0.14} material={bright} /></group>
+        <group ref={ref(1)}><Ring radius={1.85} width={0.05} parts={60} gap={0.6} material={mid} /></group>
+        <group ref={ref(2)}><Ring radius={2.0} width={0.08} parts={7} gap={0.3} material={mid} /></group>
+      </group>
+      {/* Projector the hologram stands on */}
+      <group position={[0, -1.62, 0]}>
+        <mesh position={[0, -0.12, 0]} material={metal}><cylinderGeometry args={[1.32, 1.55, 0.18, 64]} /></mesh>
+        <mesh position={[0, 0, 0]} material={metal}><cylinderGeometry args={[0.98, 1.16, 0.1, 64]} /></mesh>
+        <group rotation={flat} position={[0, 0.07, 0]}>
+          <group ref={ref(3)}><Ring radius={0.78} width={0.04} parts={4} gap={0.16} material={bright} /></group>
+          <group ref={ref(4)}><Ring radius={1.2} width={0.05} parts={24} gap={0.4} material={mid} /></group>
+        </group>
+        <group rotation={flat} position={[0, -0.14, 0]}><Ring radius={1.57} width={0.02} parts={1} gap={0.001} material={bright} /></group>
+        <mesh position={[0, 1.0, 0]} material={beam}><cylinderGeometry args={[1.5, 0.75, 1.9, 64, 1, true]} /></mesh>
+        <mesh rotation={flat} position={[0, -0.22, 0]} material={ground}><planeGeometry args={[44, 44]} /></mesh>
+      </group>
+      <points ref={specks}><bufferGeometry><bufferAttribute attach="attributes-position" args={[dust, 3]} /></bufferGeometry><pointsMaterial size={0.022} color="#5ab4ff" opacity={0.5} {...glow} /></points>
+    </>
+  )
+}
+
+/** Where the camera sits for each layout. */
+export type View = 'home' | 'talk' | 'panel' | 'compact'
+const SHOT: Record<View, { x: number; y: number; z: number; aim: number }> = {
+  home: { x: 0, y: 0.5, z: 8.5, aim: -0.14 },
+  talk: { x: 0, y: 0.5, z: 9.9, aim: -1.0 },
+  panel: { x: 2.35, y: 0.35, z: 8.6, aim: -0.1 },
+  compact: { x: 0, y: 0.45, z: 6.2, aim: -0.95 },
+}
+
+function Director({ u, view, animate }: { u: Uniforms; view: View; animate: boolean }) {
+  const { camera, size, invalidate } = useThree()
+  const target = useMemo(() => new THREE.Color(), [])
+  const aim = useRef(new THREE.Vector3(SHOT[view].x, SHOT[view].aim, 0))
+  const blink = useRef(3)
+  const state = useStore(coreState)
+
+  useEffect(() => {
+    if (!animate) return void invalidate()
+    // Half rate while the local model is using the GPU, and nothing at all when hidden.
+    let frame = 0
+    let last = 0
+    const loop = (now: number) => {
+      const busy = useStore.getState().busy
+      if (now - last >= (busy ? 32 : 15)) { last = now; invalidate() }
+      frame = requestAnimationFrame(loop)
+    }
+    frame = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(frame)
+  }, [animate, invalidate, state, view, size])
+
+  useFrame((_, raw) => {
+    const s = useStore.getState()
+    const look = LOOK[coreState(s)]
+    const delta = animate ? Math.min(raw, 0.05) : 100 // still mode jumps straight to the final pose
+    if (animate) u.uTime.value += delta
+    u.uColor.value.lerp(target.set(look.color), 1 - Math.exp(-delta * 4))
+    const heard = s.voice.microphone_active ? Math.min(s.level * 7, 0.6) : 0
+    u.uEnergy.value = damp(u.uEnergy.value, look.energy + heard, 6, delta)
+    u.uPower.value = damp(u.uPower.value, look.power, 3, delta)
+    u.uMouth.value = damp(u.uMouth.value, s.voice.speaking ? Math.min(s.speech * 5, 1) : 0, 22, delta)
+    const twitch = animate && Math.sin(u.uTime.value * 0.7) > 0.985 ? Math.sin(u.uTime.value * 40) * 0.5 : 0
+    u.uEars.value = damp(u.uEars.value, look.ears + twitch, 8, delta)
+    u.uPupil.value = damp(u.uPupil.value, look.pupil, 5, delta)
+    u.uLook.value.set(pointer.x, pointer.y)
+    blink.current -= animate ? delta : 0
+    if (blink.current < -0.16) blink.current = 2.5 + Math.random() * 4
+    const open = coreState(s) === 'offline' ? 0.25 : blink.current < 0 ? 0.04 : 1
+    u.uOpen.value = damp(u.uOpen.value, open, 30, delta)
+
+    const shot = SHOT[view]
+    // Narrow windows need more distance to fit the head.
+    const fit = Math.max(1, 1.25 / (size.width / size.height))
+    const z = shot.z * (view === 'panel' ? 1 : fit)
+    camera.position.set(damp(camera.position.x, shot.x + pointer.x * 0.35, 3, delta), damp(camera.position.y, shot.y + pointer.y * 0.18, 3, delta), damp(camera.position.z, z, 3, delta))
+    aim.current.set(damp(aim.current.x, shot.x, 3, delta), damp(aim.current.y, shot.aim, 3, delta), 0)
+    camera.lookAt(aim.current)
+  })
+  return null
+}
+
+class Safe extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  render = () => (this.state.failed ? this.props.fallback : this.props.children)
+}
+
+function FlatCat() {
+  const state = useStore(coreState)
+  return (
+    <svg viewBox="0 0 1024 1024" className="absolute top-[10%] left-1/2 h-[42%] -translate-x-1/2" fill="none" stroke={LOOK[state].color} strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+      <path strokeWidth="26" d="M300 250l110 110h204l110-110v300c0 130-95 220-212 220S300 680 300 550z" /><path strokeWidth="22" d="M405 520h70M549 520h70" /><path strokeWidth="20" d="M478 630l34 28 34-28" />
+    </svg>
+  )
+}
+
+export function Scene({ view }: { view: View }) {
+  const motion = useStore((s) => s.settings.motion ?? 'full')
+  const animate = motion === 'full' && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const u = useMemo<Uniforms>(() => ({
+    uTime: { value: 1 }, uMouth: { value: 0 }, uEars: { value: 0 }, uEnergy: { value: 0 }, uPower: { value: 0 }, uOpen: { value: 0 }, uPupil: { value: 0.4 },
+    uColor: { value: new THREE.Color('#1d9bff') }, uLook: { value: new THREE.Vector2() },
+  }), [])
+  useEffect(() => {
+    if (!animate) return
+    const move = (e: PointerEvent) => { pointer.x = (e.clientX / innerWidth) * 2 - 1; pointer.y = 1 - (e.clientY / innerHeight) * 2 }
+    addEventListener('pointermove', move)
+    return () => { removeEventListener('pointermove', move); pointer.x = pointer.y = 0 }
+  }, [animate])
+  return (
+    <div className="pointer-events-none absolute inset-0" aria-hidden>
+      {motion === 'low' ? <FlatCat /> : (
+        <Safe fallback={<FlatCat />}>
+          <Canvas frameloop="demand" dpr={[1, 1.5]} camera={{ position: [0, 0.4, 11], fov: 38 }} gl={{ antialias: false, powerPreference: 'high-performance' }}>
+            <color attach="background" args={['#02050b']} /><fog attach="fog" args={['#02050b', 9, 20]} />
+            <Director u={u} view={view} animate={animate} /><Cat u={u} /><Machine u={u} />
+            <EffectComposer multisampling={4}><Bloom intensity={0.75} luminanceThreshold={0.28} luminanceSmoothing={0.4} mipmapBlur radius={0.7} /><Vignette offset={0.25} darkness={0.75} /></EffectComposer>
+          </Canvas>
+        </Safe>
+      )}
+    </div>
+  )
+}

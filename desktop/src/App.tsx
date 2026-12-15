@@ -1,56 +1,70 @@
-import { Bot, Brain, ClipboardList, Code2, FolderKanban, Globe, LayoutDashboard, Maximize, MessageSquare, Mic, Monitor, PictureInPicture2, Settings as Cog, Shield, Smartphone, Workflow } from 'lucide-react'
-import { type ComponentType, useEffect } from 'react'
+import { ArrowLeft, ChevronDown, Maximize, PictureInPicture2, SquarePen } from 'lucide-react'
+import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { api, listen } from './api'
 import { ApprovalDialog } from './components/ApprovalDialog'
 import { Composer } from './components/Composer'
-import { Reactor } from './components/Reactor'
 import { Button } from './components/ui'
-import { Chat, Transcript } from './pages/Chat'
+import { Chats, Transcript } from './pages/Chat'
 import { Automation, Computer, Memory, Remote, Settings, Voice } from './pages/Control'
-import { Agents, Dashboard, History, Projects, Research, Security, Studio } from './pages/Work'
+import { Home } from './pages/Home'
+import { Agents, History, Projects, Research, Security, Studio } from './pages/Work'
 import { setCompact, toggleFullscreen } from './shell'
-import { useStore } from './store'
+import { coreState, type CoreState, useStore } from './store'
 
-const PAGES: [string, string, ComponentType<{ size?: number }>, ComponentType][] = [
-  ['dashboard', 'Dashboard', LayoutDashboard, Dashboard], ['chat', 'AI Chat', MessageSquare, Chat], ['voice', 'Voice Assistant', Mic, Voice],
-  ['projects', 'Projects', FolderKanban, Projects], ['studio', 'Development Studio', Code2, Studio], ['computer', 'Computer Control', Monitor, Computer],
-  ['remote', 'Remote Devices', Smartphone, Remote], ['automation', 'Automation', Workflow, Automation], ['research', 'Research', Globe, Research],
-  ['security', 'Cybersecurity', Shield, Security], ['memory', 'Memory', Brain, Memory], ['agents', 'AI Agents', Bot, Agents],
-  ['history', 'Task History', ClipboardList, History], ['settings', 'Settings', Cog, Settings],
-]
+const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene })))
 
-function StopButton() {
-  const { stopped, attempt, online } = useStore()
-  return <Button kind={stopped ? 'primary' : 'danger'} disabled={!online} onClick={() => attempt(() => api(stopped ? 'system/resume' : 'system/stop', 'POST'))}>{stopped ? 'Resume' : 'STOP'}</Button>
+/** Six places, each with at most three tabs. */
+const PLACES: Record<string, { title: string; tabs: [string, ComponentType][] }> = {
+  chats: { title: 'Chats', tabs: [['Chats', Chats]] },
+  build: { title: 'Build', tabs: [['Projects', Projects], ['Code', Studio], ['Research', Research]] },
+  computer: { title: 'My computer', tabs: [['Control', Computer], ['Automation', Automation], ['Phone', Remote]] },
+  voice: { title: 'Voice', tabs: [['Voice', Voice]] },
+  memory: { title: 'Memory', tabs: [['What I know', Memory], ['What I did', History]] },
+  settings: { title: 'Settings', tabs: [['General', Settings], ['Agents', Agents], ['Security', Security]] },
+}
+const LABEL: Record<CoreState, string> = {
+  idle: 'Ready, Chief', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', working: 'Working',
+  approval: 'I need your approval', error: 'Stopped. Press Resume to continue', offline: 'Waking up',
 }
 
-function Meter({ label, value, note }: { label: string; value: number; note?: string }) {
+function Place({ id }: { id: string }) {
+  const [tab, setTab] = useState(0)
+  const go = useStore((s) => s.go)
+  const { title, tabs } = PLACES[id]
+  const Page = tabs[tab][1]
   return (
-    <div className="mb-3"><div className="flex justify-between text-sm"><span className="dim">{label}</span><span>{note ?? `${Math.round(value)}%`}</span></div>
-      <div className="mt-1 h-1 rounded bg-[#12283b]"><div className={`h-full rounded ${value > 90 ? 'bg-rose-400' : 'bg-arc'}`} style={{ width: `${Math.min(value, 100)}%` }} /></div></div>
+    <section className="drawer absolute inset-y-0 right-0 flex w-full flex-col md:w-[62%]" aria-label={title}>
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line px-5 pt-16 pb-3">
+        <button className="top-button" onClick={() => go('home')}><ArrowLeft size={18} />Back</button>
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        {tabs.length > 1 && <div role="tablist" className="flex gap-1">{tabs.map(([name], i) => <button key={name} role="tab" aria-selected={i === tab} className="tab" onClick={() => setTab(i)}>{name}</button>)}</div>}
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5" role={tabs.length > 1 ? 'tabpanel' : undefined}><Page key={tab} /></div>
+    </section>
   )
 }
 
-function StatusPanel() {
-  const { system, model, online, voice, stopped } = useStore()
-  const fact = (label: string, value: string) => <div className="flex justify-between gap-3 py-1 text-sm"><span className="dim">{label}</span><span className="truncate text-right">{value}</span></div>
+function Status() {
+  const { system, model, voice, online } = useStore()
+  if (!online || !system) return null
+  const fact = (label: string, value: string) => <div className="flex justify-between gap-6 py-1"><dt className="dim">{label}</dt><dd>{value}</dd></div>
   return (
-    <aside className="hidden w-60 flex-none overflow-y-auto border-l border-line p-4 xl:block" aria-label="System status">
-      {system && <><Meter label="CPU" value={system.cpu} /><Meter label="Memory" value={system.memory} /><Meter label="Storage" value={system.storage} note={`${Math.round(system.storage_free / 1e9)} GB free`} /></>}
-      <div className="mt-4">
-        {fact('Model', model?.name.split('/').slice(1).join('/') ?? 'Automatic')}
-        {fact('Runs', model ? (model.local ? 'On this computer' : 'In the cloud') : 'Not used yet')}
-        {fact('Service', online ? (stopped ? 'Paused' : 'Running') : 'Offline')}
-        {fact('Running jobs', String(system?.running ?? 0))}
-        {fact('Microphone', voice.microphone_active ? 'On' : 'Off')}
-        {fact('Remote access', system?.remote.running ? 'On' : 'Off')}
-      </div>
-    </aside>
+    <details className="pointer-events-auto relative">
+      <summary className="top-button list-none">{system.memory > 92 ? <span className="text-amber-300">Memory {Math.round(system.memory)}%</span> : <span>CPU {Math.round(system.cpu)}%</span>}<ChevronDown size={16} /></summary>
+      <dl className="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-[#2b6288] bg-[#081522] p-4 shadow-2xl">
+        {fact('CPU', `${Math.round(system.cpu)}%`)}{fact('Memory', `${Math.round(system.memory)}%`)}{fact('Free storage', `${Math.round(system.storage_free / 1e9)} GB`)}
+        {fact('AI model', model?.name.split('/').slice(1).join('/') ?? 'Automatic')}{fact('Runs', model ? (model.local ? 'On this computer' : 'In the cloud') : 'Not used yet')}
+        {fact('Running jobs', String(system.running))}{fact('Microphone', voice.microphone_active ? 'On' : 'Off')}{fact('Phone access', system.remote.running ? 'On' : 'Off')}
+      </dl>
+    </details>
   )
 }
 
 export function App() {
-  const { online, page, go, compact, toast, settings, handle, sync, attempt } = useStore()
+  const s = useStore()
+  const { online, page, go, compact, toast, settings, handle, sync, attempt, stopped, voice, activity } = s
+  const state = coreState(s)
+  const talking = s.messages.length > 0 || !!s.stream || s.busy
   useEffect(() => listen(handle, (up) => {
     useStore.setState(up ? { online: true } : { online: false, busy: false, approvals: [] })
     if (up) void sync().catch(() => {})
@@ -60,44 +74,41 @@ export function App() {
     const timer = setInterval(() => { if (!document.hidden) api('system').then((system) => useStore.setState({ system, stopped: system.stopped }), () => {}) }, 5000)
     return () => clearInterval(timer)
   }, [online])
-  const resize = (value: boolean) => attempt(async () => { await setCompact(value); useStore.setState({ compact: value }) })
-  const Page = PAGES.find(([id]) => id === page)![3]
-  const motion = settings.motion ?? 'full'
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !useStore.getState().approvals.length) go('home') }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [go])
+  const resize = (value: boolean) => attempt(async () => { await setCompact(value); useStore.setState({ compact: value, page: 'home' }) })
+  const place = !compact && page in PLACES
   return (
-    <div className="flex h-full flex-col" data-motion={motion}>
-      <header className="flex flex-none items-center justify-between gap-3 border-b border-line px-4 py-2" data-tauri-drag-region>
-        <span className="font-display text-lg font-semibold tracking-wide text-sky-200">CY3ER CAT</span>
+    <div className="relative h-full overflow-hidden" data-motion={settings.motion ?? 'full'}>
+      <Suspense><Scene view={compact ? 'compact' : place ? 'panel' : talking ? 'talk' : 'home'} /></Suspense>
+
+      {place ? <Place key={page} id={page} /> : (
+        <div className="absolute inset-0 flex flex-col pt-14">
+          <p role="status" className="mx-auto max-w-[90%] truncate rounded-lg bg-[#04101bcc] px-4 py-1 text-base text-sky-200">{state === 'working' && activity ? activity.action : LABEL[state]}</p>
+          <main className="min-h-0 flex-1">{compact ? <div className="flex h-full flex-col justify-end"><div className="flex max-h-[55%] min-h-0 flex-col"><Transcript /></div></div> : <Home />}</main>
+          <div className="px-4 pb-4"><Composer /></div>
+        </div>
+      )}
+
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 px-4 py-2.5">
+        <div className="pointer-events-auto flex items-center gap-3">
+          <button className="font-display cursor-pointer text-lg font-semibold tracking-wide text-sky-100" aria-label="CY3ER CAT, home" onClick={() => go('home')}>CY3ER CAT</button>
+          {talking && !place && <button className="top-button" onClick={() => s.open(null)}><SquarePen size={16} />New chat</button>}
+        </div>
         <div className="flex items-center gap-2">
-          <button className="icon" aria-label={compact ? 'Full window' : 'Compact window'} onClick={() => resize(!compact)}><PictureInPicture2 size={18} /></button>
-          {!compact && <button className="icon" aria-label="Toggle full screen" onClick={() => attempt(async () => { await toggleFullscreen() })}><Maximize size={18} /></button>}
-          <StopButton />
+          {voice.microphone_active && <span className="flex items-center gap-2 text-sm text-cyan-200"><span className="live-dot" />{!compact && 'Microphone on'}</span>}
+          {!compact && <Status />}
+          <button className="top-button" aria-label={compact ? 'Full window' : 'Small window'} title={compact ? 'Full window' : 'Small window'} onClick={() => resize(!compact)}><PictureInPicture2 size={18} /></button>
+          {!compact && <button className="top-button" aria-label="Full screen" title="Full screen" onClick={() => attempt(async () => { await toggleFullscreen() })}><Maximize size={18} /></button>}
+          <Button className="pointer-events-auto h-10 rounded-[11px]!" kind={stopped ? 'primary' : 'danger'} disabled={!online} title={stopped ? 'Let CY3ER CAT work again' : 'Stop everything now'} onClick={() => attempt(() => api(stopped ? 'system/resume' : 'system/stop', 'POST'))}>{stopped ? 'Resume' : 'STOP'}</Button>
         </div>
       </header>
-      {!online && <p role="alert" className="bg-[#3a2208] px-4 py-2 text-sm text-amber-200">Connecting to the CY3ER CAT service...</p>}
-      <div className="flex min-h-0 flex-1">
-        {!compact && (
-          <nav aria-label="Main" className="w-14 flex-none overflow-y-auto border-r border-line p-2 md:w-52">
-            {PAGES.map(([id, label, Icon]) => (
-              <button key={id} title={label} aria-label={label} aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}
-                className={`mb-0.5 flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left hover:bg-[#0f2436] ${page === id ? 'bg-[#12304a] text-sky-200' : 'dim'}`}>
-                <Icon size={18} /><span className="hidden truncate md:inline">{label}</span>
-              </button>
-            ))}
-          </nav>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <main className="min-h-0 flex-1 overflow-y-auto">
-            {compact ? <div className="flex h-full flex-col"><Reactor className="h-40 flex-none" /><Transcript /></div>
-              : page === 'chat' ? <Chat />
-              : page === 'dashboard' ? <Dashboard />
-              : <div key={page} className="page mx-auto flex max-w-4xl flex-col gap-4 p-5"><h1 className="text-2xl font-semibold">{PAGES.find(([id]) => id === page)![1]}</h1><Page /></div>}
-          </main>
-          <Composer />
-        </div>
-        {!compact && <StatusPanel />}
-      </div>
+
       <ApprovalDialog />
-      {toast && <div role={toast.error ? 'alert' : 'status'} className={`fixed bottom-32 left-1/2 z-10 max-w-lg -translate-x-1/2 rounded-lg border px-4 py-2.5 ${toast.error ? 'border-rose-700 bg-[#3a0d17]' : 'border-sky-800 bg-[#0b2234]'}`}>{toast.text}</div>}
+      {toast && <div role={toast.error ? 'alert' : 'status'} className={`fixed bottom-32 left-1/2 z-30 max-w-lg -translate-x-1/2 rounded-xl border px-4 py-2.5 shadow-2xl ${toast.error ? 'border-rose-700 bg-[#3a0d17]' : 'border-sky-700 bg-[#0b2a40]'}`}>{toast.text}</div>}
     </div>
   )
 }
