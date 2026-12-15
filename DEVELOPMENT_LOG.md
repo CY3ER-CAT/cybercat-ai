@@ -38,3 +38,10 @@ Choices:
 - Repository renamed to `cybercat-ai`. The app itself is still called CY3ER CAT.
 
 - Gentle movement is the default again: the head, eyes, mouth and rings move while colour and brightness stay steady.
+
+## 2026-12-15: the real cause of the flashing, and cat modes
+- The head shader could output NaN when a point on the face looked straight at the camera. Bloom spread that pixel over the whole
+  scene, so the picture went black for single frames in bursts (23 of 959 frames). Clamping fixed it: 0 of 2,400 in a harder test.
+  The earlier entries describe real but smaller problems.
+- Normal, Hacker and Monster modes change colour and expression, and are announced aloud. They do not change permissions.
+- Removed the eye blink and ear twitch.

@@ -267,6 +267,22 @@ async def test_microphone_turns_off_when_no_window_is_open(monkeypatch):
     assert stopped
 
 
+@pytest.mark.parametrize("text,mode", [("hacker mode", "hacker"), ("Activate Monster Mode!", "monster"), ("switch to normal mode", "normal"),
+    ("turn off hacker mode", "normal"), ("hacker mode on", "hacker"), ("ஹேக்கர் மோட்", "hacker"), ("what is hacker mode?", None),
+    ("write a blog about monster mode", None), ("dark mode", None)])
+def test_mode_commands(text, mode):
+    from app.core.modes import parse
+    assert parse(text) == mode
+
+
+async def test_mode_is_announced_without_asking_the_model(ai, monkeypatch):
+    spoken = []
+    monkeypatch.setattr(main.engine.speaker, "say", spoken.append)
+    fake = ai()
+    assert await orchestrator.chat(conversation(), "hacker mode") == "Hacker mode activated, Chief."
+    assert spoken == ["Hacker mode activated, Chief."] and not fake.seen
+
+
 # --- desktop API ---
 @pytest.fixture
 def client(ai, monkeypatch):

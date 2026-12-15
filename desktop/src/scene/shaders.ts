@@ -1,3 +1,8 @@
+/**
+ * Never let a shader output NaN: bloom spreads one bad pixel over the whole picture, which flashes black.
+ * pow() of a negative number is NaN, and the dot product of two unit vectors can round to just above 1.
+ */
+
 /** Jaw and ear movement shared by the solid head and its point cloud. */
 const pose = `uniform float uTime, uMouth, uEars;
 vec3 pose(vec3 p){
@@ -11,7 +16,7 @@ void main(){ vec3 p=pose(position); vP=p; vN=normalize(normalMatrix*normal); vec
   fragment: `uniform vec3 uColor; uniform float uTime,uEnergy,uPower; varying vec3 vP,vN,vV;
 float line(float v,float w){ float f=abs(fract(v)-.5); float a=fwidth(v); return 1.-smoothstep(w,w+a*1.4,f); }
 void main(){
-  vec3 n=normalize(vN); float f=1.-max(dot(n,vV),0.); float rim=pow(f,2.4);
+  vec3 n=normalize(vN); float f=1.-clamp(dot(n,normalize(vV)),0.,1.); float rim=pow(f,2.4);
   float key=max(dot(n,normalize(vec3(-.5,.75,.6))),0.); float side=pow(max(dot(n,normalize(vec3(.95,.05,.2))),0.),3.);
   float rows=line(vP.y*15.,.045)*.5+line(atan(vP.x,vP.z+.15)*9.,.03)*.3;
   vec3 base=uColor*(.035+key*.17)+vec3(.35,.2,1.)*side*.22;
@@ -44,7 +49,7 @@ void main(){ vec2 p=vUv; float lid=(1.-p.x*p.x)*.62*uOpen; float a=smoothstep(0.
 export const floor = {
   vertex: `varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
   fragment: `uniform vec3 uColor; uniform float uPower; varying vec2 vP;
-float grid(vec2 p){ vec2 g=abs(fract(p-.5)-.5)/fwidth(p); return 1.-min(min(g.x,g.y),1.); }
+float grid(vec2 p){ vec2 g=abs(fract(p-.5)-.5)/max(fwidth(p),1e-5); return 1.-min(min(g.x,g.y),1.); }
 void main(){ float r=length(vP); float fade=exp(-r*.2)*smoothstep(1.3,2.4,r);
   float a=(grid(vP*1.1)*.34+grid(vP*.22)*.3)*fade+exp(-r*.85)*.3;
   gl_FragColor=vec4(uColor,a*uPower); }`,
@@ -53,7 +58,7 @@ void main(){ float r=length(vP); float fade=exp(-r*.2)*smoothstep(1.3,2.4,r);
 export const beam = {
   vertex: `varying vec2 vUv; varying vec3 vN,vV; void main(){ vUv=uv; vN=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
   fragment: `uniform vec3 uColor; uniform float uTime,uPower; varying vec2 vUv; varying vec3 vN,vV;
-void main(){ float soft=pow(abs(dot(normalize(vN),vV)),1.6); float rays=.75+.25*sin(vUv.x*70.+uTime)*sin(vUv.x*31.-uTime*.7);
+void main(){ float soft=pow(clamp(abs(dot(normalize(vN),normalize(vV))),0.,1.),1.6); float rays=.75+.25*sin(vUv.x*70.+uTime)*sin(vUv.x*31.-uTime*.7);
   gl_FragColor=vec4(uColor,(1.-vUv.y)*(1.-vUv.y)*soft*rays*.34*uPower); }`,
 }
 

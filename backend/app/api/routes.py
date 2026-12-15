@@ -13,7 +13,7 @@ from app.agents.specs import AGENTS
 from app.agents.tools import utc
 from app.computer.adapters import Unsupported, adapter
 from app.computer.tools import system_status
-from app.core import service
+from app.core import modes, service
 from app.core.config import VERSION
 from app.database import models as m
 from app.database.session import backup, db, get_pref, set_pref
@@ -40,6 +40,7 @@ SETTINGS: dict[str, Any] = {
     "voice_language": lambda v: v in {"auto", "en", "ta"}, "stt_model": lambda v: v in {"base", "small", "medium", "large-v3-turbo"},
     "tts_engine": lambda v: v in {"system", "openai"}, "openai_voice": lambda v: isinstance(v, str) and v.isalnum(),
     "microphone": lambda v: v is None or isinstance(v, int),
+    "mode": lambda v: v in modes.MODES,
     "motion": lambda v: v in {"full", "reduced", "low"},
 }
 
@@ -565,6 +566,15 @@ def startup(body: StartupBody):
 @api.get("/system/notifications")
 def notifications():
     return rows(m.Notification, limit=50)
+
+
+class ModeBody(BaseModel):
+    mode: Literal["normal", "hacker", "monster"]
+
+
+@api.post("/settings/mode")
+async def set_mode(body: ModeBody):
+    return {"message": modes.activate(body.mode)}
 
 
 @api.get("/settings")

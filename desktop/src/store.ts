@@ -27,6 +27,9 @@ type State = {
 /** Live loudness. Kept out of the store so it never redraws the interface. */
 export const sound = { mic: 0, speech: 0 }
 
+export const MODES = { normal: '#1d9bff', hacker: '#19ff6a', monster: '#b03bff' } as const
+export type Mode = keyof typeof MODES
+
 let toastTimer = 0
 
 export const useStore = create<State>((set, get) => ({
@@ -134,6 +137,10 @@ export const useStore = create<State>((set, get) => ({
       case 'device':
         state.notify(`${event.device.name} wants to pair. Review it under Remote Devices.`)
         set({ tick: state.tick + 1 })
+        break
+      case 'mode':
+        set({ settings: { ...state.settings, mode: event.mode } })
+        state.notify(event.text)
         break
       case 'notice':
         state.notify(event.text)

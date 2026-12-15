@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing'
 import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { type CoreState, coreState, sound, useStore } from '../store'
+import { type CoreState, coreState, type Mode, MODES, sound, useStore } from '../store'
 import { catHead } from './catGeometry'
 import * as glsl from './shaders'
 
@@ -20,6 +20,15 @@ export const LOOK: Record<CoreState, { color: string; energy: number; spin: numb
 
 /** Only states that need attention recolour the scene. Recolouring on every step of a reply looked like flashing. */
 const steady = (state: CoreState): CoreState => (['approval', 'error', 'offline'].includes(state) ? state : 'idle')
+
+/** Chief's chosen mode restyles the calm state; warnings always keep their own colour. */
+const CHARACTER: Record<Mode, { spin: number; ears: number; pupil: number }> = {
+  normal: { spin: 0.15, ears: 0, pupil: 0.24 }, hacker: { spin: 0.55, ears: -0.3, pupil: 0.12 }, monster: { spin: 0.9, ears: 0.8, pupil: 0.06 },
+}
+const styled = (state: CoreState) => {
+  const mode = (useStore.getState().settings.mode ?? 'normal') as Mode
+  return state === 'idle' ? { ...LOOK.idle, ...CHARACTER[mode], color: MODES[mode] } : LOOK[state]
+}
 
 const pointer = { x: 0, y: 0 }
 const damp = THREE.MathUtils.damp
@@ -117,7 +126,7 @@ function Machine({ u }: { u: Uniforms }) {
   const beam = useShader(glsl.beam, u, { ...glow, side: THREE.DoubleSide })
   const ground = useShader(glsl.floor, u, glow)
   useFrame((_, delta) => {
-    const look = LOOK[steady(coreState(useStore.getState()))]
+    const look = styled(steady(coreState(useStore.getState())))
     for (const m of [bright, mid]) m.color.copy(u.uColor.value).multiplyScalar(u.uPower.value)
     light.current?.color.copy(u.uColor.value)
     const turns = [0.5, -0.3, 0.8, -0.55, 0.25]
@@ -165,8 +174,7 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
   const { camera, size, invalidate } = useThree()
   const target = useMemo(() => new THREE.Color(), [])
   const aim = useRef(new THREE.Vector3(SHOT[view].x, SHOT[view].aim, 0))
-  const blink = useRef(3)
-  const state = useStore((s) => steady(coreState(s)))
+  const state = useStore((s) => `${steady(coreState(s))} ${s.settings.mode}`)
 
   useEffect(() => {
     if (!animate) return void invalidate()
@@ -186,8 +194,9 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
     const s = useStore.getState()
     const actual = coreState(s)
     const current = steady(actual)
-    const look = LOOK[current]
-    const face = animate ? LOOK[actual] : look // ears and pupils still react
+    const look = styled(current)
+    const mood = s.settings.mode && s.settings.mode !== 'normal'
+    const face = animate && !mood ? LOOK[actual] : look // ears and pupils still react
     const delta = animate ? Math.min(raw, 0.05) : 100 // still mode jumps straight to the final pose
     if (animate) u.uTime.value += delta
     u.uColor.value.lerp(target.set(look.color), 1 - Math.exp(-delta * 2))
@@ -195,13 +204,10 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
     if (animate) u.uFlow.value += delta * 0.25
     u.uPower.value = damp(u.uPower.value, look.power, 3, delta)
     u.uMouth.value = damp(u.uMouth.value, animate && s.voice.speaking ? Math.min(sound.speech * 5, 1) : 0, 22, delta)
-    const twitch = animate && Math.sin(u.uTime.value * 0.7) > 0.985 ? Math.sin(u.uTime.value * 40) * 0.5 : 0
-    u.uEars.value = damp(u.uEars.value, face.ears + twitch, 5, delta)
+    u.uEars.value = damp(u.uEars.value, face.ears, 3, delta)
     u.uPupil.value = damp(u.uPupil.value, face.pupil, 5, delta)
     u.uLook.value.set(pointer.x, pointer.y)
-    blink.current -= animate ? delta : 0
-    if (blink.current < -0.16) blink.current = 2.5 + Math.random() * 4
-    const open = current === 'offline' ? 0.25 : blink.current < 0 ? 0.04 : 1
+    const open = current === 'offline' ? 0.25 : 1
     u.uOpen.value = damp(u.uOpen.value, open, 30, delta)
 
     const shot = SHOT[view]
@@ -224,7 +230,7 @@ class Safe extends Component<{ children: ReactNode; fallback: ReactNode }, { fai
 function FlatCat() {
   const state = useStore(coreState)
   return (
-    <svg viewBox="0 0 1024 1024" className="absolute top-[10%] left-1/2 h-[42%] -translate-x-1/2" fill="none" stroke={LOOK[state].color} strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+    <svg viewBox="0 0 1024 1024" className="absolute top-[10%] left-1/2 h-[42%] -translate-x-1/2" fill="none" stroke={styled(state).color} strokeLinejoin="round" strokeLinecap="round" aria-hidden>
       <path strokeWidth="26" d="M300 250l110 110h204l110-110v300c0 130-95 220-212 220S300 680 300 550z" /><path strokeWidth="22" d="M405 520h70M549 520h70" /><path strokeWidth="20" d="M478 630l34 28 34-28" />
     </svg>
   )

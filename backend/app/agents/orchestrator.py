@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import func, select, update
 
 from app.agents.specs import AGENTS, Agent, choose
+from app.core import modes
 from app.core.events import bus
 from app.database.models import AgentExecution, AgentTask, Conversation, Message, now
 from app.database.session import db, get_pref
@@ -185,6 +186,13 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
             conversation = s.get(Conversation, conversation_id)
             if conversation.title == "New conversation":
                 conversation.title = redact(text)[:60]
+        if mode := modes.parse(text):
+            # In a voice chat the reply itself is spoken; a phone should not make the computer talk.
+            reply = modes.activate(mode, speak=not voice and ctx.origin == "local")
+            if on_text:
+                on_text(reply)
+            bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="companion"))
+            return reply
         agent = AGENTS[agent_id] if agent_id else choose(text)
         role = router.classify(text, voice, bool(images))
         if role == "fast":

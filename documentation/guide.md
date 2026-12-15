@@ -8,6 +8,9 @@ Settings: models, agents, security
 
 If the 3D is too heavy, choose Still 3D or Low resource in Settings.
 
+## Cat modes
+Use the buttons at the top, or type or say "hacker mode", "monster mode" or "normal mode". Modes change only how the cat looks.
+
 ## Voice
 Open Voice. "Start talking" holds a conversation; "Wait for Hey Cyber Cat" listens for the wake phrase. The first
 use downloads a 480 MB speech model. The natural

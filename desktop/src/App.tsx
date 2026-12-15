@@ -6,7 +6,7 @@ import { Composer } from './components/Composer'
 import { Button } from './components/ui'
 import { Chats, Transcript } from './pages/Chat'
 import { Automation, Computer, Memory, Remote, Settings, Voice } from './pages/Control'
-import { Home } from './pages/Home'
+import { Home, ModeSwitch } from './pages/Home'
 import { Agents, History, Projects, Research, Security, Studio } from './pages/Work'
 import { setCompact, toggleFullscreen } from './shell'
 import { coreState, type CoreState, useStore } from './store'
@@ -100,6 +100,7 @@ export function App() {
         </div>
         <div className="flex items-center gap-2">
           {voice.microphone_active && <span className="flex items-center gap-2 text-sm text-cyan-200"><span className="live-dot" />{!compact && 'Microphone on'}</span>}
+          {!compact && <ModeSwitch />}
           {!compact && <Status />}
           <button className="top-button" aria-label={compact ? 'Full window' : 'Small window'} title={compact ? 'Full window' : 'Small window'} onClick={() => resize(!compact)}><PictureInPicture2 size={18} /></button>
           {!compact && <button className="top-button" aria-label="Full screen" title="Full screen" onClick={() => attempt(async () => { await toggleFullscreen() })}><Maximize size={18} /></button>}
