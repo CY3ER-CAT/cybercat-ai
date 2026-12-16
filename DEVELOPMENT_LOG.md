@@ -89,3 +89,10 @@ Choices:
 - Background starts and service restarts stay asleep.
 - The microphone check compares with recent room noise instead of a fixed multiple, and quiet recordings are made louder before recognition.
   At 27% input volume the old check missed quiet speech completely.
+
+## 2026-12-16: Connected apps, Telegram remote, learning
+- Gmail through IMAP and SMTP with an app password in the Keychain. Sending is level 4 and always shows the exact text first.
+- WhatsApp, Telegram and Instagram chats open with a prepared message. Personal accounts have no official sending API, so Chief presses Send.
+- The phone page fails on Wi-Fi that isolates devices, so Chief's own Telegram bot is a second remote. It answers one paired user,
+  ignores messages older than 5 minutes and can approve up to level 4 after showing the full action.
+- Optional learning: lasting facts from what Chief says, plus foreground app names by time of day. No screens, typing or window titles.

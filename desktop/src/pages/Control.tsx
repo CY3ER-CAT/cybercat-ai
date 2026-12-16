@@ -96,14 +96,15 @@ export function Remote() {
         : <Button kind="primary" disabled={!chosen} onClick={() => attempt(async () => { await api('remote', 'POST', { enabled: true, address: chosen }); await remote.reload() })}>Turn on</Button>}>
         {remote.data.running ? (
           <>
-            <p>On your phone, open <strong className="select-all">{remote.data.url}</strong></p>
+            <p>On your phone, open <strong className="select-all">{remote.data.url}</strong>, including the https part.</p>
+            <p className="dim mt-1 text-sm">Page does not load? This Wi-Fi is probably blocking it. Use Telegram under Apps instead.</p>
             <p className="dim mt-2 text-sm">The browser will warn about the certificate because this computer made it. Compare its SHA-256 fingerprint before continuing:</p>
             <code className="mt-1 block text-xs break-all">{remote.data.fingerprint}</code>
             <div className="mt-4 flex items-center gap-4"><Button onClick={() => attempt(async () => setCode((await api('remote/pairing', 'POST')).code))}>Create pairing code</Button>{code && <span><strong className="font-mono text-2xl tracking-widest">{code}</strong> <span className="dim text-sm">valid for 5 minutes, one use</span></span>}</div>
           </>
         ) : (
           <>
-            <p className="dim mb-3">Off. Nothing outside this computer can connect. To reach it away from home, install a private VPN such as Tailscale on both devices and choose its address.</p>
+            <p className="dim mb-3">Off. This needs your phone and computer on the same home Wi-Fi. College, hostel and public Wi-Fi usually block it: use Telegram under Apps instead, which works anywhere.</p>
             <label>Listen on <select className="select" value={chosen} onChange={(e) => setAddress(e.target.value)}>{remote.data.addresses.map((a: any) => <option key={a.address} value={a.address}>{a.address} ({a.kind})</option>)}</select></label>
           </>
         )}
@@ -173,7 +174,7 @@ export function Memory() {
               <input className="field flex-1" autoFocus value={editing.content} aria-label="Edit memory" onChange={(e) => setEditing({ ...editing, content: e.target.value })} /><Button type="submit">Save</Button><Button onClick={() => setEditing(null)}>Cancel</Button>
             </form>
           ) : (
-            <><span className="min-w-0 wrap-anywhere">{m.content} <span className="dim text-sm">{m.category}</span></span><span className="flex flex-none gap-2"><Button onClick={() => setEditing(m)}>Edit</Button><Button onClick={() => change(() => api(`memory/${m.id}`, 'DELETE'))}>Forget</Button></span></>
+            <><span className="min-w-0 wrap-anywhere">{m.content} <span className="dim text-sm">{m.category}{m.source === 'observed' && ', learned'}</span></span><span className="flex flex-none gap-2"><Button onClick={() => setEditing(m)}>Edit</Button><Button onClick={() => change(() => api(`memory/${m.id}`, 'DELETE'))}>Forget</Button></span></>
           )}
         </div>
       ))}

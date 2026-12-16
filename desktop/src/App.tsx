@@ -5,6 +5,7 @@ import { ApprovalDialog } from './components/ApprovalDialog'
 import { opened, setMic } from './components/Composer'
 import { Button } from './components/ui'
 import { ChatHistory, ChatRoom } from './pages/Chat'
+import { Connect, Learning } from './pages/Connect'
 import { Automation, Computer, Memory, Remote, Settings, Voice } from './pages/Control'
 import { Home } from './pages/Home'
 import { Agents, History, Projects, Research, Security, Skills, Studio } from './pages/Work'
@@ -17,9 +18,9 @@ const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene
 const PLACES: Record<string, { title: string; tabs: [string, ComponentType<{ onOpen?: () => void }>][] }> = {
   chats: { title: 'Chat', tabs: [['Chat', ChatRoom], ['History', ChatHistory]] },
   build: { title: 'Build', tabs: [['Projects', Projects], ['Code', Studio], ['Research', Research]] },
-  computer: { title: 'My computer', tabs: [['Control', Computer], ['Automation', Automation], ['Phone', Remote]] },
+  computer: { title: 'My computer', tabs: [['Control', Computer], ['Automation', Automation], ['Apps', Connect], ['Phone', Remote]] },
   voice: { title: 'Voice', tabs: [['Voice', Voice]] },
-  memory: { title: 'Memory', tabs: [['What I know', Memory], ['What I did', History]] },
+  memory: { title: 'Memory', tabs: [['What I know', Memory], ['Learning', Learning], ['What I did', History]] },
   settings: { title: 'Settings', tabs: [['General', Settings], ['Agents', Agents], ['Skills', Skills], ['Security', Security]] },
 }
 const LABEL: Record<CoreState, string> = {

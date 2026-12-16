@@ -35,7 +35,15 @@ other people, Anthropic's terms ask for API keys instead: see https://code.claud
 Settings > AI providers: save a key, press Test, turn on "Allow cloud models", then choose a model for each kind of work.
 Cloud models are used only where you pick them. Adding one for Tamil is recommended: the local model writes poor Tamil.
 
+## Connected apps
+My computer > Apps connects Gmail (with a Google app password) and your own Telegram bot, which lets you use me from your phone on any
+network. WhatsApp, Telegram and Instagram chats need no setup: I write the message and you press Send.
+
+## Learning
+Memory > Learning turns it on or off, shows what was picked up and can forget all of it.
+
 ## Remote access
+This page needs both devices on the same home Wi-Fi. College, hostel and public Wi-Fi usually block it; use Telegram instead.
 1. Install a private VPN such as Tailscale on both devices. Without one, it works only on the same Wi-Fi.
 2. My computer > Phone > choose the address > Turn on > Create pairing code.
 3. Open the shown address on the phone, compare the certificate fingerprint, and enter the code.

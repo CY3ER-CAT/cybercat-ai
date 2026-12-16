@@ -101,7 +101,7 @@ async def test_agent_cannot_use_a_tool_outside_its_list(ai, ws):
 
 
 def test_every_agent_tool_exists(ai):
-    assert len(AGENTS) == 10
+    assert len(AGENTS) == 11
     assert {t for a in AGENTS.values() for t in a.tools} <= set(gateway.tools)
 
 
@@ -778,3 +778,153 @@ def test_remote_never_offers_public_or_loopback_addresses(monkeypatch):
     ips = ["127.0.0.1", "8.8.8.8", "192.168.1.5", "100.100.1.1"]
     monkeypatch.setattr(remote.psutil, "net_if_addrs", lambda: {"e": [N(family=socket.AF_INET, address=a) for a in ips]})
     assert [a["address"] for a in remote.addresses()] == ["100.100.1.1", "192.168.1.5"]
+
+
+# --- connected apps and learning ---
+def test_chat_links_are_prepared_but_never_sent():
+    from app.connections.chats import ChatArgs, link
+    assert link(ChatArgs(app="whatsapp", to="+91 98765 43210", text="hi & bye")) == "whatsapp://send?text=hi%20%26%20bye&phone=919876543210"
+    assert link(ChatArgs(app="whatsapp", text="late")) == "whatsapp://send?text=late"
+    assert link(ChatArgs(app="telegram", to="@ravi_k", text="yo")) == "tg://resolve?domain=ravi_k&text=yo"
+    assert link(ChatArgs(app="instagram", to="ravi.k")) == "https://ig.me/m/ravi.k"
+    for bad in ({"app": "whatsapp", "to": "9876543210"}, {"app": "whatsapp", "to": "Ravi"}, {"app": "telegram", "to": "a&b=c"}, {"app": "instagram", "to": "../x"}):
+        with pytest.raises(PermissionError):
+            link(ChatArgs(**bad))
+
+
+class FakeGmail:
+    """Enough of an IMAP server to search and read one message."""
+    mail = (b"From: =?utf-8?b?4K6w4K614K6/?= <ravi@example.com>\r\nTo: me@gmail.com\r\nSubject: Exam dates\r\nDate: Wed, 16 Dec 2026 06:00:00 +0530\r\n"
+            b"Content-Type: text/html; charset=utf-8\r\n\r\n<style>x</style><p>Exam on <b>Friday</b></p>")
+
+    def __init__(self, *_a, **_k):
+        self.state, self.calls, self.literal = "AUTH", [], None
+
+    def login(self, _address, password):
+        import imaplib
+        if password != "abcdabcdabcdabcd":
+            raise imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials (Failure)")
+
+    def select(self, _folder, readonly):
+        assert readonly
+        self.state = "SELECTED"
+
+    def uid(self, command, *args):
+        if command == "SEARCH":
+            assert self.literal == b"from:ravi"
+            return "OK", [b"7"]
+        assert "PEEK" in args[1]  # reading must not mark mail as read
+        return "OK", [(b"1 (UID 7 FLAGS () BODY[] {9}", self.mail), b")"]
+
+    def logout(self):
+        pass
+
+
+async def test_gmail_connects_searches_and_reads(ai, monkeypatch):
+    from app.connections import gmail
+    from app.security.gateway import Context
+    keys = {}
+    monkeypatch.setattr(gmail.imaplib, "IMAP4_SSL", FakeGmail)
+    monkeypatch.setattr(gmail.secrets, "set_key", keys.__setitem__)
+    monkeypatch.setattr(gmail.secrets, "get_key", keys.get)
+    with pytest.raises(ValueError, match="app password"):
+        gmail.connect("me@gmail.com", "wrong")
+    assert not keys
+    gmail.connect("me@gmail.com", "abcd abcd abcd abcd")
+    found = await gateway.execute("gmail_search", {"query": "from:ravi"}, Context())
+    assert "id 7 (unread)" in found and "ரவி" in found and "Exam dates" in found
+    read = await gateway.execute("gmail_read", {"id": "7"}, Context())
+    assert "Exam on" in read and "Friday" in read and "<p>" not in read and "x\n" not in read.split("\n\n")[1]
+
+
+async def test_email_is_sent_only_after_approval_of_the_exact_text(ai, monkeypatch):
+    from app.connections import gmail
+    from app.security.gateway import Context, Denied
+    sent = []
+    monkeypatch.setattr(gmail, "_send", lambda args: sent.append(args.body) or "Sent")
+    job = asyncio.create_task(gateway.execute("gmail_send", {"to": "Ravi <ravi@example.com>", "subject": "Hi", "body": "See you"}, Context()))
+    await asyncio.sleep(0.05)
+    assert not sent and len(gateway._waiting) == 1
+    gateway.decide(next(iter(gateway._waiting)), False)
+    with pytest.raises(Denied):
+        await job
+    assert not sent
+    for to in ("Ravi", "a@b.com, nobody", ""):
+        with pytest.raises(Denied):
+            await gateway.execute("gmail_send", {"to": to, "subject": "Hi", "body": "x"}, Context())
+
+
+async def test_telegram_answers_only_its_owner(ai, monkeypatch):
+    import time
+
+    from app.connections.telegram import TelegramBot
+    from app.security.gateway import Context, Denied
+    bot, sent = TelegramBot(), []
+
+    async def call(method, wait=20, **data):
+        if method == "sendMessage":
+            sent.append((data["chat_id"], data["text"]))
+    bot.call = call
+    set_pref("telegram", {"username": "cat_bot", "chat": None})
+    monkeypatch.setattr(gateway, "stopped", False)
+
+    def message(sender, text, age=0, kind="private"):
+        return {"from": {"id": sender}, "chat": {"id": sender, "type": kind}, "text": text, "date": time.time() - age}
+    code = bot.pairing.create()
+    await bot.handle(message(666, "/start 00000000x"))
+    await bot.handle(message(666, "open youtube"))
+    assert sent == []
+    await bot.handle(message(42, f"/start {code}"))
+    assert sent[0][0] == 42 and "connected" in sent[0][1]
+    await bot.handle(message(666, f"/start {code}"))  # a code works once
+    ai([("text", "Hello Chief")])
+    await bot.handle(message(666, "hello"))
+    await bot.handle(message(42, "hello", age=4000))
+    await bot.handle(message(42, "hello", kind="group"))
+    assert len(sent) == 1
+    await bot.handle(message(42, "hello"))
+    await asyncio.gather(*bot._jobs)
+    assert sent[-1] == (42, "Hello Chief")
+
+    watcher = asyncio.create_task(bot._watch_approvals())
+    await asyncio.sleep(0)
+    monkeypatch.setattr("app.connections.gmail._send", lambda _args: "Sent")
+    job = asyncio.create_task(gateway.execute("gmail_send", {"to": "a@b.com", "subject": "S", "body": "Exact words"}, Context(origin="telegram", max_level=4)))
+    await asyncio.sleep(0.1)
+    assert "Exact words" in sent[-1][1] and "/yes" in sent[-1][1]
+    await bot.handle(message(666, "/yes"))
+    assert not job.done()
+    await bot.handle(message(42, "/no"))
+    with pytest.raises(Denied):
+        await job
+    watcher.cancel()
+    monkeypatch.setattr(gateway, "stopped", True)
+    await bot.handle(message(42, "hello again"))
+    assert "asleep" in sent[-1][1]
+
+
+async def test_learning_is_optional_keeps_facts_and_can_be_forgotten(ai):
+    from app.memory import learn
+    set_pref("observe", False)
+    learn.hear("I always use Brave as my browser")
+    assert not learn._heard
+    set_pref("observe", True)
+    learn.hear("I always use Brave as my browser")
+    learn.hear("my password is hunter2hunter2")
+    facts = {"facts": [{"content": "Chief prefers Brave as browser", "category": "personal"}, {"content": "Chief's password is hunter2hunter2", "category": "personal"}]}
+    ai([("text", "```json\n" + json.dumps(facts) + "\n```")])
+    assert await learn.learn() == 1
+    assert "Chief prefers Brave as browser" in learn.profile() and not any("hunter2" in p for p in learn.profile())
+    for _ in range(31):
+        learn.notice_app("Brave Browser", 9)
+    learn.notice_app("loginwindow", 9)
+    assert learn.habits() == {"morning": ["Brave Browser"]}
+    learn.forget()
+    assert learn.profile() == [] and learn.habits() == {}
+
+
+@pytest.mark.parametrize("text,agent", [("any important emails today?", "communication"), ("message Ravi on WhatsApp that I will be late", "communication"),
+    ("reply to Anu's mail", "communication"), ("what are my latest emails", "communication"), ("text Amma good night", "communication"),
+    ("build a website with an email form", "software"), ("remind me to email Ravi", "productivity"), ("fix the error message in my code", "software")])
+def test_mail_and_chat_requests_reach_the_right_agent(text, agent):
+    assert choose(text).id == agent

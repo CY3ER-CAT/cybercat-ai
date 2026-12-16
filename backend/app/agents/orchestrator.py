@@ -12,6 +12,7 @@ from app.database.models import AgentExecution, AgentTask, Conversation, Message
 from app.database.session import db, get_pref
 from app.intelligence import router
 from app.intelligence.providers import ProviderError
+from app.memory import learn
 from app.memory import service as memory
 from app.security.gateway import Context, Denied, gateway
 from app.security.paths import workspace
@@ -35,7 +36,7 @@ Never ask for passwords or keys in chat; they belong in Settings."""
 active: dict[str, asyncio.Task] = {}
 
 
-def system_prompt(agent: Agent, memories: list[dict], voice: bool) -> str:
+def system_prompt(agent: Agent, memories: list[str], voice: bool) -> str:
     parts = [PERSONA, f"Current role: {agent.name}. {agent.prompt}",
              f"Local time: {datetime.now().astimezone():%A %Y-%m-%d %H:%M %z}. Workspace folder: {workspace()}"]
     if voice:
@@ -43,7 +44,9 @@ def system_prompt(agent: Agent, memories: list[dict], voice: bool) -> str:
                      "Chief's words came through speech recognition and may be misheard: act on the likeliest meaning (\"We are on YouTube "
                      "in Brab\" means \"open YouTube in Brave\"), and ask only if a wrong guess would do harm.")
     if memories:
-        parts.append("What you remember that may be relevant:\n" + "\n".join(f"- {m['content']}" for m in memories))
+        parts.append("What you remember that may be relevant:\n" + "\n".join(f"- {m}" for m in memories))
+    if usual := learn.habits():
+        parts.append("Apps Chief usually uses: " + "; ".join(f"{part}: {', '.join(names)}" for part, names in usual.items()))
     return "\n\n".join(parts)
 
 
@@ -59,7 +62,7 @@ async def run_agent(agent: Agent, messages: list[dict], ctx: Context, goal: str,
     bus.publish("task", task=task.as_dict())
     status, result = "failed", ""
     try:
-        memories = await memory.recall(goal)
+        memories = list(dict.fromkeys([*(m["content"] for m in await memory.recall(goal)), *learn.profile()]))
         history = [{"role": "system", "content": system_prompt(agent, memories, voice)}, *messages]
         tools = [gateway.tools[n].schema() for n in agent.tools if n in gateway.tools and not (n == "delegate" and ctx.depth)]
         vision = any(m.get("images") for m in messages)
@@ -207,6 +210,8 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
             return reply
         agent = AGENTS[agent_id] if agent_id else choose(text)
         role = router.classify(text, voice, bool(images))
+        if role != "private":
+            learn.hear(text)
         if role == "fast":
             role = agent.role
         messages = _history(conversation_id)

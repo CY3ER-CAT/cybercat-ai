@@ -31,6 +31,8 @@ _FILES = re.compile(r"\b(files?|folders?|workspace|transcript|document|notes)\b|
 
 def needs_plan(text: str, agent: Agent) -> bool:
     words = len(text.split())
+    if agent.id == "communication":
+        return False  # a few quick steps with its own tools, and each send is confirmed anyway
     if words >= 7 and _FILES.search(text) and _BIG.search(text):
         return True  # file work needs an agent with file tools, whoever the wording points to
     if _ASKED.search(text) and words >= 5:

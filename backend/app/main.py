@@ -16,6 +16,8 @@ from app.agents import tools as agent_tools
 from app.api.routes import api
 from app.computer import sites
 from app.computer import tools as computer_tools
+from app.connections import chats, gmail
+from app.connections.telegram import bot
 from app.core import power
 from app.core.config import VERSION, local_token, port
 from app.core.events import bus
@@ -24,6 +26,7 @@ from app.database.session import db, init_db
 from app.development import files, terminal
 from app.intelligence import router
 from app.intelligence.providers import ProviderError
+from app.memory import learn
 from app.remote.service import remote
 from app.research import web
 from app.security import scanner
@@ -36,7 +39,7 @@ ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420
 
 
 def register_tools() -> None:
-    for module in (files, terminal, web, computer_tools, sites, agent_tools, scanner, skills):
+    for module in (files, terminal, web, computer_tools, sites, gmail, chats, agent_tools, scanner, skills):
         module.register()
 
 
@@ -72,7 +75,8 @@ async def lifespan(app: FastAPI):
     with db() as s:  # anything still open belonged to a previous run
         s.execute(update(ApprovalRequest).where(ApprovalRequest.status == "pending").values(status="expired"))
         s.execute(update(AgentTask).where(AgentTask.status == "running").values(status="interrupted", finished_at=now()))
-    jobs = [asyncio.create_task(reminders())]
+    jobs = [asyncio.create_task(reminders()), asyncio.create_task(learn.observe())]
+    jobs.append(asyncio.create_task(bot.start()))
     if getattr(app.state, "start_asleep", False):  # a real launch, not a test
         power.ensure_ollama()
     if gateway.stopped:
@@ -84,6 +88,7 @@ async def lifespan(app: FastAPI):
         job.cancel()
     await engine.stop()
     await remote.stop()
+    await bot.stop()
 
 
 def require_token(request: Request) -> None:

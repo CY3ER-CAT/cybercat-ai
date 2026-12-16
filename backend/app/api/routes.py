@@ -13,6 +13,8 @@ from app.agents.specs import AGENTS
 from app.agents.tools import utc
 from app.computer.adapters import Unsupported, adapter
 from app.computer.tools import system_status
+from app.connections import gmail
+from app.connections.telegram import bot
 from app.core import modes, power, service
 from app.core.config import VERSION
 from app.database import models as m
@@ -20,6 +22,7 @@ from app.database.session import backup, db, get_pref, set_pref
 from app.intelligence import claude_code
 from app.intelligence import router as ai
 from app.intelligence.providers import ProviderError
+from app.memory import learn
 from app.memory import service as memory
 from app.remote.service import addresses, approve_device, pairing, remote, revoke_device
 from app.security import audit, paths, secrets
@@ -44,6 +47,7 @@ SETTINGS: dict[str, Any] = {
     "microphone": lambda v: v is None or isinstance(v, int),
     "mode": lambda v: v in modes.MODES, "greeting": lambda v: isinstance(v, bool),
     "claude_model": lambda v: v in claude_code.MODELS,
+    "observe": lambda v: isinstance(v, bool),
     "wake_by_voice": lambda v: isinstance(v, bool),
     "skill_folders": lambda v: isinstance(v, list) and len(v) <= 10 and all(isinstance(f, str) and paths.inside_home(f) for f in v),
     "motion": lambda v: v in {"full", "reduced", "low"},
@@ -283,6 +287,65 @@ def delete_memory(memory_id: str):
     with db() as s:
         s.delete(found(s.get(m.Memory, memory_id), "memory"))
     return {"ok": True}
+
+
+@api.get("/learning")
+def learning():
+    with db() as s:
+        count = s.scalar(select(func.count()).where(m.Memory.source == learn.SOURCE))
+    return {"learned": count, "habits": learn.habits()}
+
+
+@api.delete("/learning")
+def forget_learning():
+    learn.forget()
+    return {"ok": True}
+
+
+# --- connected apps ---
+class GmailBody(BaseModel):
+    address: str = Field(max_length=200)
+    app_password: str = Field(max_length=60)
+
+
+class TelegramBody(BaseModel):
+    token: str = Field(max_length=100)
+
+
+@api.get("/connections")
+def connections():
+    return {"gmail": get_pref("gmail"), "telegram": bot.status()}
+
+
+@api.post("/connections/gmail")
+async def connect_gmail(body: GmailBody):
+    await asyncio.to_thread(gmail.connect, body.address, body.app_password)
+    return connections()
+
+
+@api.delete("/connections/gmail")
+def disconnect_gmail():
+    gmail.disconnect()
+    return connections()
+
+
+@api.post("/connections/telegram")
+async def connect_telegram(body: TelegramBody):
+    await bot.connect(body.token)
+    return {**connections(), "code": bot.pairing.create()}
+
+
+@api.post("/connections/telegram/code")
+def telegram_code():
+    if not bot.status()["username"]:
+        raise HTTPException(409, "Connect the bot first")
+    return {"code": bot.pairing.create()}
+
+
+@api.delete("/connections/telegram")
+async def disconnect_telegram():
+    await bot.disconnect()
+    return connections()
 
 
 # --- projects and tasks ---
