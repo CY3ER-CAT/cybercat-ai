@@ -77,6 +77,10 @@ class Gateway:
         """True while Chief is being asked about something."""
         return bool(self._waiting)
 
+    @property
+    def working(self) -> bool:
+        return bool(self._running)
+
     def register(self, tool: Tool) -> None:
         if tool.name in self.tools:
             raise ValueError(f"duplicate tool {tool.name}")

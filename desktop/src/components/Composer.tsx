@@ -83,7 +83,7 @@ export function Composer() {
       <div className="flex items-end gap-2">
         <textarea
           className="min-h-12 max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-3 text-base outline-none" rows={1} value={text} aria-label="Message"
-          placeholder={stopped ? 'Asleep. Press Resume to wake me' : !online ? 'Waking up...' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : talking ? 'Listening...' : compact ? 'Ask me anything' : 'Ask me anything, in English or Tamil'} disabled={!online}
+          placeholder={stopped ? 'Asleep. Press Resume to wake me' : !online ? 'Waking up...' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : talking ? 'Listening...' : compact ? 'Ask me anything' : 'Ask me anything'} disabled={!online}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() }

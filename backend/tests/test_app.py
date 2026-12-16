@@ -1257,3 +1257,76 @@ async def test_play_opens_the_first_video_or_falls_back_to_results(ai, monkeypat
     page[0] = "nothing"
     await orchestrator.chat(conversation(), "play lofi on youtube")
     assert opened == [("https://www.youtube.com/watch?v=abcdefghijk", "Brave Browser"), ("https://www.youtube.com/results?search_query=lofi", None)]
+
+
+# --- listening while talking ---
+def test_our_own_echo_is_ignored_but_chief_is_noticed():
+    from app.voice.engine import Echo
+    rng, echo = np.random.default_rng(0), Echo()
+    own = np.abs(rng.normal(0.12, 0.05, 400))
+
+    def expected(i):
+        return float(own[max(0, i - 15):i + 1].max())
+    assert not any(echo.someone_else(own[max(0, i - 6)] * 0.2 + 0.005, expected(i), 0.005) for i in range(300))
+    assert any(echo.someone_else(own[i - 6] * 0.2 + 0.09, expected(i), 0.005) for i in range(300, 340))
+
+
+async def test_speech_is_held_and_continues_from_the_same_place(tmp_path, monkeypatch):
+    import time
+    import wave
+
+    from app.voice.engine import Speaker
+    with wave.open(str(tmp_path / "a.wav"), "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", ""))
+        f.writeframes(bytes(32000 * 3))
+    played = []
+
+    class Player:
+        def __init__(self, path):
+            with wave.open(path) as f:
+                self.length = f.getnframes() / f.getframerate()
+            played.append(self.length)
+            self.killed = asyncio.Event()
+
+        async def wait(self):
+            await asyncio.wait({asyncio.create_task(self.killed.wait())}, timeout=0 if len(played) > 1 else 5)
+
+        def kill(self):
+            self.killed.set()
+
+    async def start(*argv, **_options):
+        return Player(argv[-1])
+    monkeypatch.setattr("app.voice.engine.asyncio.create_subprocess_exec", start)
+    speaker = Speaker()
+    job = asyncio.create_task(speaker._play(tmp_path / "a.wav", "The weather is fine today"))
+    await asyncio.sleep(1)
+    speaker.hold()
+    await asyncio.sleep(0.1)
+    assert len(played) == 1 and not job.done()
+    assert speaker.said("weather is fine") and not speaker.said("open the calendar")
+    speaker.carry_on()
+    await asyncio.wait_for(job, 3)
+    assert len(played) == 2 and 2.2 < played[1] < 2.8 and speaker.expected(time.monotonic()) == 0
+
+
+async def test_words_spoken_during_an_answer_do_not_cut_it_off(ai, monkeypatch):
+    voice, order, stopped = main.engine, [], []
+    monkeypatch.setattr(voice.speaker, "say", lambda *_a: None)
+    monkeypatch.setattr(voice.speaker, "stop", lambda: stopped.append(1))
+    monkeypatch.setattr(voice, "mode", "conversation")
+    monkeypatch.setattr(voice, "conversation_id", conversation())
+    monkeypatch.setattr(voice, "_reply", None)
+
+    async def chat(_conversation, text, **_options):
+        await asyncio.sleep(0.1)
+        order.append(text)
+        return "ok"
+    monkeypatch.setattr(orchestrator, "chat", chat)
+    voice.heard("tell me a story", "en")
+    await asyncio.sleep(0.02)
+    stopped.clear()
+    voice.heard("and open WhatsApp", "en", during=True)
+    await asyncio.wait_for(voice._reply, 3)
+    assert order == ["tell me a story", "and open WhatsApp"] and not stopped
+    voice.heard("stop", "en", during=True)
+    assert stopped

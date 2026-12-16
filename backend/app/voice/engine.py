@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 RATE, BLOCK = 16_000, 480  # 30 ms blocks
 WAKE = re.compile(r"^\W*(?:hey|hay|hi|hello|ok|okay|a)?\W*(?:cyber|siber|cyba|saiber|cypher|சைபர்|சைபெர்)\W*(?:cat|kat|cad|cut|கேட்|கேட்டு?)\b[\s,.!?]*", re.IGNORECASE)
 TAMIL = re.compile(r"[஀-௿]")
-STOP_WORDS = re.compile(r"^\W*(?:stop|quiet|shut up|enough|நிறுத்து)\W*$", re.IGNORECASE)
+STOP_WORDS = re.compile(r"^\W*(?:stop(?: it| talking| now)?|quiet|be quiet|shut up|enough|நிறுத்து)\W*$", re.IGNORECASE)
 SENTENCE = re.compile(r"(.+?[.!?।\n]+)(?=\s|$)", re.DOTALL)
 
 
@@ -52,23 +52,6 @@ def strip_wake(text: str) -> str | None:
     return text[match.end():].strip() if match else None
 
 
-def reuse_encoding(base):
-    """Detecting the language and writing the text both need the same slow encoding of the sound, so do it once."""
-    class Model(base):
-        _last = None
-
-        def encode(self, features):
-            if self._last is not None:
-                before, output = self._last
-                # The library trims one frame (10 ms) differently in the two places.
-                if before.shape == features.shape and np.count_nonzero((before != features).any(axis=-2)) <= 1:
-                    return output
-            output = super().encode(features)
-            self._last = features.copy(), output
-            return output
-    return Model
-
-
 class Recognizer:
     def __init__(self) -> None:
         self._model, self._name = None, ""
@@ -83,7 +66,7 @@ class Recognizer:
             name = get_pref("stt_model", "small")
             if self._model is None or self._name != name:
                 # After the first download, load from disk only: voice then works offline.
-                self._model = reuse_encoding(WhisperModel)(name, device="cpu", compute_type="int8", cpu_threads=min(6, os.cpu_count() or 4),
+                self._model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=min(6, os.cpu_count() or 4),
                                                            local_files_only=self.downloaded(),
                                            download_root=str(data_dir() / "models"))
                 self._name = name
@@ -93,20 +76,11 @@ class Recognizer:
         # Bring a quiet microphone up to a normal loudness; never so far that plain noise becomes loud.
         audio = audio * min(8.0, max(1.0, 0.5 / (float(np.abs(audio).max()) + 1e-6)))
         with self._lock:
-            language = get_pref("voice_language", "auto")
-            options = {"vad_filter": True, "beam_size": 3, "condition_on_previous_text": False}
-            segments = None
-            if language == "auto":
-                # One pass both detects the language and writes the text. Chief speaks English or Tamil, so only those two count.
-                segments, info = self._model.transcribe(audio, initial_prompt=PROMPT, **options)
-                odds = dict(info.all_language_probs or [])
-                language = "ta" if odds.get("ta", 0) > odds.get("en", 0) else "en"
-                if language == "ta" or info.language != language:
-                    segments = None  # nothing has been written yet: start again in the right language
-            if segments is None:
-                segments, _ = self._model.transcribe(audio, language=language, initial_prompt=PROMPT if language == "en" else None, **options)
+            words = ", ".join(get_pref("vocabulary") or [])
+            segments, _ = self._model.transcribe(audio, language="en", vad_filter=True, beam_size=3, condition_on_previous_text=False,
+                                                 initial_prompt=f"{PROMPT} {words}".strip())
             text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
-        return text.strip(), language
+        return text.strip(), "en"
 
 
 LIP_STEP = 0.04
@@ -140,6 +114,33 @@ def mouth_shapes(path: Path) -> list[list[float]]:
     return [[round(float(o), 2), round(float(w), 2)] for o, w in zip(opening, shape, strict=True)]
 
 
+def envelope(path: Path) -> np.ndarray:
+    """Loudness of every 30 ms, or nothing for a format we cannot read."""
+    try:
+        with wave.open(str(path)) as file:
+            step, channels = int(file.getframerate() * BLOCK / RATE), file.getnchannels()
+            samples = np.frombuffer(file.readframes(file.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    except (wave.Error, EOFError, ValueError):
+        return np.zeros(0, np.float32)
+    samples = samples[::channels]
+    return np.sqrt(np.mean(samples[: len(samples) // step * step].reshape(-1, step) ** 2, axis=1))
+
+
+def rest_of(path: Path, seconds: float) -> Path:
+    try:
+        with wave.open(str(path)) as file:
+            settings = file.getparams()
+            file.setpos(min(file.getnframes(), int(seconds * file.getframerate())))
+            frames = file.readframes(file.getnframes())
+    except (wave.Error, EOFError):
+        return path
+    target = path.with_name("rest.wav")
+    with wave.open(str(target), "wb") as file:
+        file.setparams(settings)
+        file.writeframes(frames)
+    return target
+
+
 class Speaker:
     """Speaks sentences in order. `stop` cuts the current one off immediately."""
 
@@ -147,6 +148,10 @@ class Speaker:
         self.queue: asyncio.Queue[tuple[str, str | None]] = asyncio.Queue()
         self.process: asyncio.subprocess.Process | None = None
         self.speaking = False
+        self.recent: deque[str] = deque(maxlen=4)  # what we said last, to recognise our own voice
+        self._played: deque[tuple[float, np.ndarray]] = deque(maxlen=4)  # when each piece started and its loudness
+        self._go = asyncio.Event()
+        self._go.set()
         self.turn = 0  # goes up on every stop, so prepared speech is dropped
         self._task: asyncio.Task | None = None
 
@@ -233,17 +238,56 @@ class Speaker:
             argv = ["/usr/bin/afplay", "-v", str(get_pref("voice_volume", 1.0)), str(path)]
         else:
             argv = [sys.executable, "-c", "import sys,winsound;winsound.PlaySound(sys.argv[1],winsound.SND_FILENAME)", str(path)]
-        shapes = await asyncio.to_thread(mouth_shapes, path)
-        self.process = await asyncio.create_subprocess_exec(*argv)
-        bus.publish("lips", step=LIP_STEP, shapes=shapes, text=text[:400], face=face)  # sent whole, so mouth and expression stay in time
-        try:
-            await self.process.wait()
-        finally:
-            self.process = None
-            bus.publish("lips", step=LIP_STEP, shapes=[])
+        shapes, loudness = await asyncio.gather(asyncio.to_thread(mouth_shapes, path), asyncio.to_thread(envelope, path))
+        turn, at = self.turn, 0.0
+        self.recent.append(text)
+        while True:
+            await self._go.wait()
+            if turn != self.turn:
+                return
+            if at:  # continue where we were held, from a moment before
+                argv[-1] = str(await asyncio.to_thread(rest_of, path, at))
+            self.process = await asyncio.create_subprocess_exec(*argv)
+            started = time.monotonic()
+            self._played.append((started, loudness[int(at * RATE / BLOCK):]))
+            bus.publish("lips", step=LIP_STEP, shapes=shapes[int(at / LIP_STEP):], text=text[:400], face=face)  # sent whole, so mouth and face stay in time
+            try:
+                await self.process.wait()
+            finally:
+                self.process = None
+                bus.publish("lips", step=LIP_STEP, shapes=[])
+            if self._go.is_set() or turn != self.turn:
+                return
+            self._played[-1] = (started, self._played[-1][1][:int((time.monotonic() - started) * RATE / BLOCK)])
+            at = max(0.0, at + time.monotonic() - started - 0.5)
+
+    def hold(self) -> None:
+        """Go quiet to listen, keeping our place."""
+        self._go.clear()
+        if self.process:
+            self.process.kill()
+
+    def carry_on(self) -> None:
+        self._go.set()
+
+    def expected(self, when: float) -> float:
+        """Our own loudness around that moment, allowing for the delay of the speakers and the echo of the room."""
+        loudest = 0.0
+        for started, loudness in self._played:
+            first, last = int((when - started - 0.45) * RATE / BLOCK), int((when - started) * RATE / BLOCK) + 1
+            if last > 0 and first < len(loudness):
+                loudest = max(loudest, float(loudness[max(0, first):last].max(initial=0)))
+        return loudest
+
+    def said(self, text: str) -> bool:
+        """True if this is our own sentence, heard back."""
+        words = re.findall(r"\w+", text.lower())
+        own = set(re.findall(r"\w+", " ".join(self.recent).lower()))
+        return len(words) >= 2 and sum(w in own for w in words) / len(words) > 0.75
 
     def stop(self) -> None:
         self.turn += 1
+        self._go.set()
         while not self.queue.empty():
             self.queue.get_nowait()
         if self.process:
@@ -251,7 +295,7 @@ class Speaker:
 
 
 # Names that are often misheard. Names only: given a whole command, the recogniser can repeat it when nobody spoke.
-PROMPT = "Hey Cyber Cat. Wake up bro. YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code, Vercel, Render, Notion, Supabase."
+PROMPT = "Hey Cyber Cat. Wake up bro. Amma, YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code, Vercel, Render, Notion, Supabase."
 NO_SOUND = ("no sound is reaching me. Open System Settings > Privacy & Security > Microphone, turn on CY3ER CAT, then "
             "quit and reopen the app")
 
@@ -263,7 +307,7 @@ class Segmenter:
     throws away anything that turns out not to be a voice.
     """
 
-    def __init__(self, silence: float = 0.6, longest: float = 20) -> None:
+    def __init__(self, silence: float = 0.7, longest: float = 20) -> None:
         self.silence_blocks, self.max_blocks = int(silence * RATE / BLOCK), int(longest * RATE / BLOCK)
         self.levels: deque[float] = deque(maxlen=int(4 * RATE / BLOCK))
         self.blocks, self.before, self.quiet, self.loud = [], [], 0, 0
@@ -285,11 +329,41 @@ class Segmenter:
             return None
         self.blocks.append(block)
         self.quiet = 0 if speech else self.quiet + 1
-        if self.quiet < self.silence_blocks and len(self.blocks) < self.max_blocks:
+        # A longer sentence has longer pauses for thought, so wait more before deciding Chief has finished.
+        enough = self.silence_blocks * (1.6 if len(self.blocks) * BLOCK / RATE > 2.5 else 1)
+        if self.quiet < enough and len(self.blocks) < self.max_blocks:
             return None
         audio = np.concatenate(self.blocks)
         self.blocks, self.loud = [], 0
         return audio if len(audio) > RATE * 0.5 else None
+
+
+    def begin(self, blocks: list[np.ndarray]) -> None:
+        """Start an utterance that was noticed in another way."""
+        self.blocks, self.before, self.quiet, self.loud = list(blocks), [], 0, 0
+
+
+class Echo:
+    """Tells Chief's voice from our own coming back through the microphone, by how loud our own should be at that moment."""
+
+    def __init__(self) -> None:
+        self.ratios: deque[float] = deque(maxlen=250)
+        self.over: deque[bool] = deque(maxlen=14)
+
+    def someone_else(self, level: float, expected: float, room: float) -> bool:
+        if expected > 0.02:
+            self.ratios.append(level / expected)
+        if len(self.ratios) < 15:
+            return False  # half a second to learn how loud we are in this room
+        own = expected * float(np.percentile(self.ratios, 88)) * 1.1
+        self.over.append(level > max(0.008, room * 2.5, own + room))
+        if sum(self.over) < 6:
+            return False
+        self.over.clear()
+        return True
+
+
+_ALONG = re.compile(r"^\W*(?:ok(?:ay)?|h+m+|mm+|uh ?huh|ah+|oh+|right|yeah|i see)\W*$", re.IGNORECASE)
 
 
 def power():
@@ -319,11 +393,10 @@ class VoiceEngine:
         await self.stop()
         wanted = self._stops
         loading = [asyncio.to_thread(self.recognizer.load)]
-        for language in ("en", "ta"):
-            if neural.ready(language):
-                loading.append(asyncio.to_thread(neural.load, language))  # so the first reply is not delayed
-            else:
-                neural.fetch(language)
+        if neural.ready("en"):
+            loading.append(asyncio.to_thread(neural.load, "en"))  # so the first reply is not delayed
+        else:
+            neural.fetch("en")
         if not self.recognizer.downloaded():
             bus.publish("notice", text="Downloading the speech model once (about 480 MB). I'll start listening when it's ready.")
         await asyncio.gather(*loading)
@@ -361,9 +434,10 @@ class VoiceEngine:
                 blocks.put_nowait(data)
 
         def callback(data, _frames, _time, _status):
-            loop.call_soon_threadsafe(push, data[:, 0].copy())
+            loop.call_soon_threadsafe(push, (time.monotonic(), data[:, 0].copy()))
 
         segmenter, stream, last_level, silent = Segmenter(), None, 0.0, 0
+        echo, recent, holding = Echo(), deque(maxlen=14), False
         try:
             while True:
                 if self.muted:
@@ -377,7 +451,7 @@ class VoiceEngine:
                                             device=get_pref("microphone"), callback=callback)
                     stream.start()
                 try:
-                    block = await asyncio.wait_for(blocks.get(), 4)
+                    when, block = await asyncio.wait_for(blocks.get(), 4)
                 except TimeoutError:
                     raise RuntimeError(NO_SOUND) from None
                 # A real microphone always has a little noise; pure zeros mean the system is withholding the sound.
@@ -387,14 +461,30 @@ class VoiceEngine:
                 if time.monotonic() - last_level > 0.08:
                     last_level = time.monotonic()
                     bus.publish("level", value=round(float(np.sqrt(np.mean(block**2))), 4))
-                speaking = self.speaker.speaking
-                if speaking and not get_pref("barge_in", False):
-                    continue  # without headphones the microphone would hear our own voice
-                audio = segmenter.feed(block, boost=3 if speaking else 1)
-                if audio is not None:
-                    text, language = await asyncio.to_thread(self.recognizer.transcribe, audio)
-                    if text:
-                        self.heard(text, language)
+                if self.speaker.speaking and not holding:
+                    recent.append(block)
+                    room = float(np.percentile(segmenter.levels, 15)) if segmenter.levels else 0.004
+                    level = float(np.sqrt(np.mean(block**2)))
+                    if not get_pref("barge_in", True) or not echo.someone_else(level, self.speaker.expected(when), room):
+                        continue
+                    self.speaker.hold()  # Chief is talking: go quiet, hear all of it, then finish what we were saying
+                    holding = True
+                    bus.publish("voice", state="listening", **self.status())
+                    segmenter.begin([*recent])
+                    recent.clear()
+                    continue
+                audio = segmenter.feed(block)
+                if audio is None and not (holding and not segmenter.blocks):
+                    continue
+                text, language = await asyncio.to_thread(self.recognizer.transcribe, audio) if audio is not None else ("", "en")
+                stray = len(text.split()) < 2 and not STOP_WORDS.match(text)  # over our own voice, single words are mostly imagined
+                if holding and (stray or self.speaker.said(text) or _ALONG.match(text)):
+                    text = ""
+                if text:
+                    self.heard(text, language, during=holding)
+                if holding:
+                    holding = False
+                    self.speaker.carry_on()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -402,10 +492,12 @@ class VoiceEngine:
             audit.record("microphone.failed", reason=str(exc))
             bus.publish("voice", state="error", detail=f"Microphone error: {exc}", **self.status())
         finally:
+            self.speaker.carry_on()
             if stream:
                 stream.close()
 
-    def heard(self, text: str, language: str) -> None:
+    def heard(self, text: str, language: str, during: bool = False) -> None:
+        """`during` means Chief spoke while we were talking: we finish our answer first, then deal with this."""
         if self.mode == "asleep":
             if wants_wake(text):
                 self._later(power().wake_by_voice())
@@ -418,20 +510,20 @@ class VoiceEngine:
         if STOP_WORDS.match(command):
             self.interrupt()
             return
-        if command and not GO_SLEEP.match(command) and self._long_job():
+        if command and not GO_SLEEP.match(command) and (self._long_job() or (during and self._reply and not self._reply.done())):
             first, self._next = self._next is None, command
             bus.publish("heard", text=command, language=language)
-            if first:
+            if first and not during:
                 self.speaker.say("One moment, Chief. I'll answer that as soon as I finish this.")
             return
-        self.interrupt()
+        if not during or GO_SLEEP.match(command):
+            self.interrupt()
         if GO_SLEEP.match(command):
             self._later(power().sleep(listen=True))
             return
         self._open_until = time.monotonic() + 25
         if not command:
-            self.speaker.say("சொல்லுங்க Chief, நான் இங்க இருக்கேன்." if language == "ta"
-                             else "Yes, Chief. I'm here. What do you need?")
+            self.speaker.say("Yes, Chief. I'm here. What do you need?")
             return
         bus.publish("heard", text=command, language=language)
         self._asked = time.monotonic()
@@ -443,7 +535,7 @@ class VoiceEngine:
         from app.security.gateway import gateway
         if self._reply is None or self._reply.done():
             return False
-        return gateway.waiting or self.conversation_id in orchestrator.planned or time.monotonic() - self._asked > 25
+        return gateway.waiting or gateway.working or self.conversation_id in orchestrator.planned or time.monotonic() - self._asked > 25
 
     def _later(self, job) -> None:
         task = asyncio.create_task(job)

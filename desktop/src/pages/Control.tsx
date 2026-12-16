@@ -28,18 +28,16 @@ export function Voice() {
       <Panel title="Voice settings">
         <div className="grid gap-4 sm:grid-cols-2">
           <label>English voice<select className="select mt-1 block w-full" value={settings.voice_en ?? 'af_heart'} onChange={(e) => save({ voice_en: e.target.value })}>{voices('en')}</select></label>
-          <label>Tamil voice<select className="select mt-1 block w-full" value={settings.voice_ta ?? 'ta_0'} onChange={(e) => save({ voice_ta: e.target.value })}>{voices('ta')}</select></label>
-          <label>Spoken language<select className="select mt-1 block w-full" value={settings.voice_language ?? 'auto'} onChange={(e) => save({ voice_language: e.target.value })}><option value="auto">Detect English or Tamil</option><option value="en">English</option><option value="ta">Tamil</option></select></label>
           <label>Microphone<select className="select mt-1 block w-full" value={settings.microphone ?? ''} onChange={(e) => save({ microphone: e.target.value === '' ? null : Number(e.target.value) })}><option value="">System default</option>{data.microphones.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
           <label>Speed<input type="range" className="mt-1 block w-full" min={90} max={320} step={5} defaultValue={settings.voice_rate ?? 185} onPointerUp={(e) => save({ voice_rate: Number(e.currentTarget.value) })} onKeyUp={(e) => save({ voice_rate: Number(e.currentTarget.value) })} /></label>
           <label>Volume<input type="range" className="mt-1 block w-full" min={0} max={1} step={0.05} defaultValue={settings.voice_volume ?? 1} onPointerUp={(e) => save({ voice_volume: Number(e.currentTarget.value) })} onKeyUp={(e) => save({ voice_volume: Number(e.currentTarget.value) })} /></label>
         </div>
+        <label className="mt-3 block">Words I should know<input className="field mt-1 block w-full" placeholder="Names you say often, separated by commas" defaultValue={(settings.vocabulary ?? []).join(', ')} onBlur={(e) => save({ vocabulary: e.target.value.split(',').map((w) => w.trim()).filter(Boolean).slice(0, 40) })} /></label>
         <Toggle label='Always listen for "wake up bro" while asleep' hint="Keeps the microphone on during sleep. Anything else it hears is thrown away." checked={!!settings.wake_by_voice} onChange={(wake_by_voice) => save({ wake_by_voice })} />
         <Toggle label="Greet me when I open the app" checked={settings.greeting ?? true} onChange={(greeting) => save({ greeting })} />
-        <Toggle label="Let me interrupt by talking" hint="Use headphones, or I may hear my own voice." checked={!!settings.barge_in} onChange={(barge_in) => save({ barge_in })} />
+        <Toggle label="Listen while I am talking" hint="I pause when you speak, then finish my answer. Say stop to end it." checked={settings.barge_in ?? true} onChange={(barge_in) => save({ barge_in })} />
         <div className="mt-2 flex gap-2">
           <Button onClick={() => attempt(() => api('voice/speak', 'POST', { text: "Hey Chief! I'm right here. What are we creating today?" }))}>Test English</Button>
-          <Button onClick={() => attempt(() => api('voice/speak', 'POST', { text: 'வணக்கம்! இன்று என்ன செய்யலாம்?' }))}>Test Tamil</Button>
         </div>
       </Panel>
     </>
@@ -183,7 +181,7 @@ export function Memory() {
   )
 }
 
-const ROLES: [string, string][] = [['fast', 'Conversation'], ['coding', 'Programming'], ['reasoning', 'Planning'], ['research', 'Research'], ['voice', 'Voice'], ['tamil', 'Tamil'], ['vision', 'Images']]
+const ROLES: [string, string][] = [['fast', 'Conversation'], ['coding', 'Programming'], ['reasoning', 'Planning'], ['research', 'Research'], ['voice', 'Voice'], ['vision', 'Images']]
 
 function Brain() {
   const { attempt, settings } = useStore()

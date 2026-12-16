@@ -121,3 +121,9 @@ Choices:
 - Happy, laughing and loving faces are much softer.
 - Default local model is now qwen3.5:2b for quick answers. Small models get short instructions, few tools, no planning, and are stopped when
   they repeat a step.
+
+## 2026-12-16: Everyday helpers and listening while talking
+- Added computer/everyday.py; sources are credited in THIRD_PARTY.md.
+- Speech recognition and replies are English only. Names can be added under Voice > Words I should know.
+- When Chief speaks over an answer, the cat pauses, listens, finishes the answer, then acts. Its own echo is judged by expected loudness,
+  so quiet speech, or speech over a very loud cat, can be missed.
