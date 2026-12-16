@@ -102,3 +102,10 @@ Choices:
   `gh` command; Render needs a pasted key. Tokens are in the Keychain.
 - Reading runs by itself; changes are level 4 and deletions level 5. A tool name that sounds like a change overrides a read-only claim.
 - 26 of the listed services accepted registration on this date. Figma only admits approved apps. Netlify was not reachable to test.
+
+## 2026-12-16: Facial expressions and talking again
+- Eleven expressions (desktop/src/mood.ts) move eyelids, eyebrows, mouth corners, cheeks, ears and head. Words being spoken choose the feeling,
+  Chief's own words get a reaction, and "show me an angry face" holds one for 9 seconds.
+- Speaking again used to cancel the answer and start the next before the first had ended, which made the cat say it was still working. It now
+  waits for the cancelled one. Planned jobs and open approvals are not cancelled by talking; the newest question is answered afterwards.
+- Service tools are judged by whole words, so reading a "deployment" no longer asks for approval.
