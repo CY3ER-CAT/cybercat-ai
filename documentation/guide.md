@@ -43,7 +43,7 @@ network. WhatsApp, Telegram and Instagram chats need no setup: I write the messa
 Memory > Learning turns it on or off, shows what was picked up and can forget all of it.
 
 ## Remote access
-This page needs both devices on the same home Wi-Fi. College, hostel and public Wi-Fi usually block it; use Telegram instead.
+This page needs both devices on the same home Wi-Fi. College, hostel and public Wi-Fi usually block it; connect the computer to your phone's hotspot instead.
 1. Install a private VPN such as Tailscale on both devices. Without one, it works only on the same Wi-Fi.
 2. My computer > Phone > choose the address > Turn on > Create pairing code.
 3. Open the shown address on the phone, compare the certificate fingerprint, and enter the code.

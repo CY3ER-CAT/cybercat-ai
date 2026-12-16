@@ -24,7 +24,7 @@ export function Connect() {
       <Panel title="Phone control with Telegram" action={bot.username && <Button kind="danger" disabled={!!busy} onClick={() => run('telegram', async () => { await api('connections/telegram', 'DELETE'); setCode('') })}>Disconnect</Button>}>
         {!bot.username ? (
           <>
-            <p>Message me from your phone on any network, even mobile data.</p>
+            <p>Message me from your phone, wherever you are.</p>
             <ol className="dim my-3 list-decimal pl-5 text-sm"><li>In Telegram, open @BotFather and send /newbot. Choose any name.</li><li>Copy the token it gives you and paste it here.</li></ol>
             <form className="flex flex-wrap gap-2" onSubmit={telegram}><input className="field flex-1" type="password" autoComplete="off" placeholder="Bot token" aria-label="Telegram bot token" value={token} onChange={(e) => setToken(e.target.value)} required /><Button type="submit" kind="primary" disabled={!!busy}>{busy === 'telegram' ? 'Connecting...' : 'Connect'}</Button><Open url="https://t.me/BotFather">Open BotFather</Open></form>
           </>
@@ -39,7 +39,7 @@ export function Connect() {
           </>
         )}
         {bot.error && <p className="mt-2 text-rose-300">{bot.error}</p>}
-        <p className="dim mt-3 text-sm">This computer must be on and awake. Messages pass through Telegram. Anything risky still asks you first.</p>
+        <p className="dim mt-3 text-sm">This computer must be on, awake and on a network that allows Telegram; some college Wi-Fi blocks it. Messages pass through Telegram. Anything risky still asks you first.</p>
       </Panel>
       <Panel title="Gmail" action={data.gmail && <Button kind="danger" disabled={!!busy} onClick={() => run('gmail', () => api('connections/gmail', 'DELETE'))}>Disconnect</Button>}>
         {data.gmail ? <p>Connected as <strong>{data.gmail}</strong>. Try "any important emails today?"</p> : (

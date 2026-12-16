@@ -43,7 +43,7 @@ class TelegramBot:
             async with httpx.AsyncClient(timeout=wait) as client:
                 reply = (await client.post(f"https://api.telegram.org/bot{self._token}/{method}", json=data)).json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise ConnectionError(f"Telegram could not be reached ({type(exc).__name__})") from None  # the original names the token
+            raise ConnectionError(f"Telegram could not be reached. This network may be blocking it; try your phone's hotspot ({type(exc).__name__})") from None  # the original names the token
         if not reply.get("ok"):
             raise ValueError("Telegram does not accept that token" if reply.get("error_code") in {401, 404}
                              else f"Telegram: {str(reply.get('description'))[:200]}")
