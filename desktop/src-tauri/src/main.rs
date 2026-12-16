@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use tauri::Emitter;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -157,9 +158,13 @@ fn supervise(app: AppHandle) {
 
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let was_hidden = !window.is_visible().unwrap_or(true);
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        if was_hidden {
+            let _ = app.emit("opened", ());
+        }
     }
 }
 
@@ -197,6 +202,7 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                let _ = window.emit("closed", ());
             }
         })
         .build(tauri::generate_context!())

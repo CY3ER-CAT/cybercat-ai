@@ -20,6 +20,7 @@ from app.voice.engine import engine
 
 _jobs: set[asyncio.Task] = set()
 _greeted = False
+_opening = asyncio.Lock()
 _starting: asyncio.Task | None = None
 
 
@@ -73,15 +74,19 @@ async def unload_models() -> None:
                     await client.post(f"{url}/api/generate", json={"model": model["name"], "keep_alive": 0})
 
 
-async def sleep(actor: str = "local") -> None:
+async def sleep(actor: str = "local", listen: bool = False) -> None:
+    """STOP turns the microphone off. Asked by voice, it stays on for the wake-up call only."""
     gateway.stop(actor)  # first and synchronous: everything after this is tidying up
     for conversation_id in list(orchestrator.active):
         orchestrator.cancel(conversation_id)
     await engine.stop()
     modes.activate("normal", speak=False)
-    if actor == "local":
+    if listen:
+        await engine.start("asleep")
+    else:
+        await listen_for_wake()
+    if actor == "local":  # after the microphone, because starting it cuts speech off
         engine.speaker.say("Normal mode activated, Chief. Going to sleep.")
-    await listen_for_wake()
     task = asyncio.create_task(unload_models())
     _jobs.add(task)
     task.add_done_callback(_jobs.discard)
@@ -95,8 +100,41 @@ async def listen_for_wake() -> None:
 
 async def wake_by_voice() -> None:
     if gateway.stopped:
-        await engine.start("conversation")  # Chief called out loud, so keep listening for what comes next
-        wake(hello="I'm awake! ")
+        await wake_up(hello="I'm awake! ")
+
+
+async def start_microphone() -> None:
+    """Listen while awake. A missing speech model is not downloaded here, and a broken microphone must not block waking."""
+    if not engine.recognizer.downloaded():
+        return
+    try:
+        await engine.start(get_pref("listen_mode", "conversation"))
+    except Exception as exc:
+        bus.publish("notice", text=f"My microphone didn't start, Chief: {exc}")
+
+
+async def wake_up(hello: str = "") -> None:
+    gateway.resume()
+    await start_microphone()
+    if not gateway.stopped:  # STOP may have been pressed meanwhile
+        wake(hello)
+
+
+async def opened() -> None:
+    """Chief opened the window: wake up, listen and say hello. Does nothing if already awake and listening."""
+    global _greeted
+    async with _opening:
+        if not gateway.stopped and engine.mode != "off":
+            return
+        gateway.resume()
+        ensure_ollama()
+        modes.activate("hacker", speak=False)
+        await start_microphone()
+        if gateway.stopped:
+            return
+        _greeted = True
+        if get_pref("greeting", True):
+            engine.speaker.say(greeting.compose().replace("CY3ER CAT", "Cyber Cat"))
 
 
 def wake(hello: str = "") -> None:
@@ -115,7 +153,7 @@ def wake(hello: str = "") -> None:
 
 
 def start_asleep() -> None:
-    """Every launch waits for Chief to press Resume."""
+    """The service starts asleep; it wakes when the window is opened, so a background start or a restart stays quiet."""
     gateway.stopped = True
     set_pref("stopped", True)
     set_pref("mode", "normal")

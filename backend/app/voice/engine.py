@@ -293,6 +293,7 @@ class VoiceEngine:
         self._reply: asyncio.Task | None = None
         self._open_until = 0.0
         self._jobs: set[asyncio.Task] = set()
+        self._stops = 0  # goes up on every stop, so a microphone still starting knows it is no longer wanted
 
     def status(self) -> dict:
         return {"mode": self.mode, "muted": self.muted, "microphone_active": self.mode != "off" and not self.muted,
@@ -300,6 +301,7 @@ class VoiceEngine:
 
     async def start(self, mode: str, conversation_id: str | None = None) -> None:
         await self.stop()
+        wanted = self._stops
         loading = [asyncio.to_thread(self.recognizer.load)]
         for language in ("en", "ta"):
             if neural.ready(language):
@@ -309,12 +311,15 @@ class VoiceEngine:
         if not self.recognizer.downloaded():
             bus.publish("notice", text="Downloading the speech model once (about 480 MB). I'll start listening when it's ready.")
         await asyncio.gather(*loading)
+        if wanted != self._stops:
+            return
         self.mode, self.muted, self.conversation_id = mode, False, conversation_id or self.conversation_id
         self._task = asyncio.create_task(self._listen())
         audit.record("microphone.on", mode=mode)
         bus.publish("voice", state="listening", **self.status())
 
     async def stop(self) -> None:
+        self._stops += 1
         was_on, self.mode = self.mode != "off", "off"
         self.interrupt()
         if self._task:
@@ -397,7 +402,7 @@ class VoiceEngine:
         if STOP_WORDS.match(command):
             return
         if GO_SLEEP.match(command):
-            self._later(power().sleep())
+            self._later(power().sleep(listen=True))
             return
         self._open_until = time.monotonic() + 25
         if not command:

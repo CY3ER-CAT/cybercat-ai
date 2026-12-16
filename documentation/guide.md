@@ -10,11 +10,11 @@ If the 3D is too heavy, choose Still 3D or Low resource in Settings.
 
 ## Cat modes
 The cat switches by itself: STOP means Normal mode and sleep, Resume means Hacker mode and awake, and it says so
-aloud. It always opens asleep. Asleep, the microphone, chat and tools are off and the AI model is unloaded. You can also type or say
+aloud. Opening the app wakes it, turns the microphone on and greets you with the time and date. Closing the window turns the microphone off. Asleep, the microphone, chat and tools are off and the AI model is unloaded. You can also type or say
 "hacker mode", "monster mode" or "normal mode". Modes change only how the cat looks.
 
 ## Waking it
-Press Resume, or press the microphone under the sleeping cat and say "wake up bro" or "awake me bro". Say "go to sleep" to stop.
+Open the app or press Resume. Say "go to sleep" and it sleeps but still listens for "wake up bro" or "awake me bro"; STOP turns the microphone off too.
 Under Voice you can let it always listen for the wake-up call while asleep.
 
 ## Bigger jobs and skills

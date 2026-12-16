@@ -81,3 +81,9 @@ Choices:
 - Plain "open <app>" requests start the installed app without a model (computer/apps.py), with close spellings accepted for harmless apps.
 - Language detection and transcription share one encoding, which halves recognition time. Speech ends after 0.6 s of silence, not 0.8 s.
 - Speech models load side by side, and the window reconnects quickly while the service starts.
+
+## 2026-12-16: Open means awake
+- By Chief's choice, opening the window now wakes the cat, turns the microphone on and greets with the time and date. The microphone buttons
+  on Home and Chat are gone; the Voice page still has the controls.
+- STOP and closing the window turn the microphone off. "Go to sleep" by voice keeps it on for the wake-up call only.
+- Background starts and service restarts stay asleep.

@@ -1,9 +1,11 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const api = vi.fn()
+let windowOpen = false
 vi.mock('./api', () => ({ api: (...a: any[]) => api(...a), listen: (_e: any, up: any) => { up(true); return () => {} }, connect: async () => {} }))
+vi.mock('./shell', async (real) => ({ ...(await real<object>()), isOpen: async () => windowOpen }))
 vi.mock('./scene/Scene', () => ({ Scene: () => null }))
 import { App } from './App'
 import { coreState, mouthNow, sound, useStore } from './store'
@@ -44,7 +46,7 @@ test('first run shows setup until it is dismissed', async () => {
   render(<App />)
   await userEvent.click(await screen.findByRole('button', { name: 'Skip' }))
   expect(api).toHaveBeenCalledWith('settings', 'PATCH', { onboarded: true })
-  expect(await screen.findByText('Press to talk')).toBeTruthy()
+  expect(await screen.findByText('Turn microphone on')).toBeTruthy()
   replies.settings = { onboarded: true }
 })
 
@@ -80,13 +82,22 @@ test('home shows no chat until Chat is opened, even during a conversation', asyn
   expect(screen.getByLabelText('Message')).toBeTruthy()
 })
 
-test('asleep, the microphone listens for the wake-up call instead of waking', async () => {
+test('opening the app wakes the cat and no button turns the microphone off', async () => {
+  windowOpen = true
+  replies.system = { ...system, voice: { ...first.voice, mode: 'conversation', microphone_active: true } }
+  render(<App />)
+  await waitFor(() => expect(api).toHaveBeenCalledWith('system/open', 'POST'))
+  act(() => useStore.setState({ voice: { ...first.voice, mode: 'conversation', microphone_active: true } as any, micStarting: false }))
+  expect(await screen.findByText("I'm listening, Chief")).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /microphone/i })).toBeNull()
+  windowOpen = false
+  replies.system = system
+})
+
+test('asleep, only Resume wakes the cat by hand', async () => {
   replies.system = { ...system, stopped: true }
   render(<App />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Listen for the wake-up call' }))
-  expect(api).toHaveBeenCalledWith('voice', 'POST', { mode: 'asleep', conversation_id: null })
-  expect(api).not.toHaveBeenCalledWith('system/resume', 'POST')
-  await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Resume' }))
   expect(api).toHaveBeenCalledWith('system/resume', 'POST')
   useStore.setState({ page: 'chats' })
   expect((await screen.findByLabelText('Message') as HTMLTextAreaElement).disabled).toBe(true)

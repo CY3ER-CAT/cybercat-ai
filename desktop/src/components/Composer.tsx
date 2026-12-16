@@ -1,4 +1,4 @@
-import { Mic, MicOff, Paperclip, Send, Square } from 'lucide-react'
+import { Paperclip, Send, Square } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api } from '../api'
 import { useStore } from '../store'
@@ -29,17 +29,11 @@ export const setMic = async (mode: string) => {
   useStore.setState({ micStarting: false })
 }
 
-export function MicButton({ large = false }: { large?: boolean }) {
-  const { voice, online: connected, stopped, micStarting } = useStore()
-  const online = connected && !stopped
-  const on = voice.mode !== 'off'
-  const label = on ? 'Turn microphone off' : 'Talk to CY3ER CAT'
-  return (
-    <button className={`mic ${large ? 'mic-large' : ''} ${voice.microphone_active ? 'mic-on' : ''}`} aria-pressed={on} disabled={!online || micStarting} aria-label={label} title={label}
-      onClick={() => setMic(on ? 'off' : 'conversation')}>
-      {on ? <Mic size={large ? 34 : 24} /> : <MicOff size={large ? 34 : 24} />}
-    </button>
-  )
+/** Chief opened the window: the cat wakes, listens and says hello. */
+export const opened = async () => {
+  useStore.setState({ micStarting: true })
+  await useStore.getState().attempt(async () => useStore.setState({ voice: await api('system/open', 'POST'), stopped: false }))
+  useStore.setState({ micStarting: false })
 }
 
 export function Composer() {
@@ -87,7 +81,6 @@ export function Composer() {
         </ul>
       )}
       <div className="flex items-end gap-2">
-        <MicButton />
         <textarea
           className="min-h-12 max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-3 text-base outline-none" rows={1} value={text} aria-label="Message"
           placeholder={stopped ? 'Asleep. Press Resume to wake me' : !online ? 'Waking up...' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : talking ? 'Listening...' : compact ? 'Ask me anything' : 'Ask me anything, in English or Tamil'} disabled={!online}

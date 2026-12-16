@@ -465,6 +465,7 @@ async def voice_mode(body: VoiceBody):
         await engine.start("asleep")
     else:
         awake()
+        set_pref("listen_mode", body.mode)  # used again the next time the app is opened
         await engine.start(body.mode, body.conversation_id)
     return engine.status()
 
@@ -590,8 +591,14 @@ async def stop():
 
 @api.post("/system/resume")
 async def resume():
-    power.wake()
+    await power.wake_up()
     return {"stopped": False}
+
+
+@api.post("/system/open")
+async def opened():
+    await power.opened()
+    return engine.status()
 
 
 @api.post("/system/backup")

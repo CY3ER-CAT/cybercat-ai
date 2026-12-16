@@ -2,12 +2,13 @@ import { ArrowLeft, ChevronDown, Maximize, PictureInPicture2, SquarePen } from '
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { api, listen } from './api'
 import { ApprovalDialog } from './components/ApprovalDialog'
+import { opened, setMic } from './components/Composer'
 import { Button } from './components/ui'
 import { ChatHistory, ChatRoom } from './pages/Chat'
 import { Automation, Computer, Memory, Remote, Settings, Voice } from './pages/Control'
 import { Home } from './pages/Home'
 import { Agents, History, Projects, Research, Security, Skills, Studio } from './pages/Work'
-import { setCompact, toggleFullscreen } from './shell'
+import { isOpen, onWindow, setCompact, toggleFullscreen } from './shell'
 import { coreState, type CoreState, useStore } from './store'
 
 const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene })))
@@ -66,8 +67,17 @@ export function App() {
   const state = coreState(s)
   useEffect(() => listen(handle, (up) => {
     useStore.setState(up ? { online: true } : { online: false, busy: false, approvals: [] })
-    if (up) void sync().catch(() => {})
+    if (!up) return
+    void sync().catch(() => {}).then(async () => {
+      if (useStore.getState().met) return // only when the app opens, not at every reconnection
+      useStore.setState({ met: true })
+      if (await isOpen()) await opened()
+    })
   }), [handle, sync])
+  useEffect(() => {
+    onWindow('opened', () => void opened())
+    onWindow('closed', () => void setMic('off'))
+  }, [])
   useEffect(() => {
     if (!online) return
     const timer = setInterval(() => { if (!document.hidden) api('system').then((system) => useStore.setState({ system, stopped: system.stopped }), () => {}) }, 5000)

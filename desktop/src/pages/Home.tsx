@@ -1,7 +1,7 @@
-import { Brain, Check, Hammer, MessageSquare, Mic, MicOff, Monitor, Settings } from 'lucide-react'
+import { Brain, Check, Hammer, MessageSquare, Mic, Monitor, Settings } from 'lucide-react'
 import { type ComponentType, useState } from 'react'
 import { api } from '../api'
-import { MicButton, setMic, stopReply } from '../components/Composer'
+import { setMic, stopReply } from '../components/Composer'
 import { Button, Panel, useData } from '../components/ui'
 import { useStore } from '../store'
 
@@ -69,11 +69,10 @@ function Setup() {
   )
 }
 
-/** Only the cat, its places and the microphone. Conversations live behind Chat. */
+/** Only the cat and its places. Conversations live behind Chat. */
 export function Home() {
   const { busy, voice, settings, online, compact, go, stopped, micStarting } = useStore()
   const setup = online && settings.onboarded === null && !compact
-  const calling = voice.mode === 'asleep'
   const places = [...LEFT, ...RIGHT]
   return (
     <div className="pointer-events-none flex h-full min-h-0 flex-col justify-end">
@@ -81,11 +80,11 @@ export function Home() {
       {setup && <div className="px-4 pb-4"><Setup /></div>}
       <nav aria-label="Places" className={`flex flex-wrap justify-center gap-2 px-4 pb-4 ${compact ? '' : 'lg:hidden'}`}>{(compact ? places.slice(0, 1) : places).map(([page, title]) => <button key={page} className="suggest" onClick={() => go(page)}>{title}</button>)}</nav>
       <div className="pointer-events-auto flex flex-col items-center gap-3 pb-6">
-        {stopped
-          ? <button className={`mic mic-large ${calling ? 'mic-on' : ''}`} aria-pressed={calling} aria-label="Listen for the wake-up call" disabled={!online || micStarting} onClick={() => setMic(calling ? 'off' : 'asleep')}>{calling ? <Mic size={34} /> : <MicOff size={34} />}</button>
-          : <MicButton large />}
-        {micStarting ? <p className="dim text-sm">Starting microphone...</p> : stopped ? <p className="dim text-sm">{calling ? 'Say "wake up bro" or "awake me bro"' : 'Press, then say "wake up bro"'}</p> : busy || voice.speaking ? <button className="suggest" onClick={stopReply}>Stop talking</button>
-          : <p className="dim text-sm">{!online ? 'Waking up' : voice.mode === 'off' ? 'Press to talk' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : 'Listening. Press to turn the microphone off'}</p>}
+        {micStarting ? <p className="dim text-sm">Starting microphone...</p>
+          : stopped ? <p className="dim text-sm">{voice.mode === 'asleep' ? 'Say "wake up bro" or "awake me bro"' : 'Press Resume to wake me'}</p>
+          : busy || voice.speaking ? <button className="suggest" onClick={stopReply}>Stop talking</button>
+          : online && voice.mode === 'off' ? <button className="suggest" onClick={() => setMic('conversation')}>Turn microphone on</button>
+          : <p className="dim text-sm">{!online ? 'Waking up' : voice.mode === 'wake' ? 'Say "Hey Cyber Cat"' : "I'm listening, Chief"}</p>}
       </div>
     </div>
   )

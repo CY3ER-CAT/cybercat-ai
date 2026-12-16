@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import sys
+import threading
 
 import httpx
 import numpy as np
@@ -461,8 +462,12 @@ async def test_mode_is_announced_without_asking_the_model(ai, monkeypatch):
 
 
 def test_greeting_matches_the_time_of_day():
+    from datetime import datetime
+
     from app.voice.greeting import compose
-    assert [compose(h).split(".")[0] for h in (8, 13, 22, 2)] == ["Good morning", "Good afternoon", "Good evening", "Good evening"]
+    day = [compose(datetime(2026, 12, 16, h, 5)) for h in (8, 13, 22, 2)]
+    assert [d.split(",")[0] for d in day] == ["Good morning", "Good afternoon", "Good evening", "Good evening"]
+    assert "It's 8:05 AM on Wednesday, 16 December." in day[0] and "1:05 PM" in day[1]
 
 
 async def test_ollama_is_opened_only_when_it_is_not_running(monkeypatch):
@@ -646,6 +651,40 @@ def test_stop_is_sleep_and_resume_is_wake(client, monkeypatch):
     client.post("/api/v1/system/resume")
     assert "sleep" in spoken[0] and "online" in spoken[1]
     assert spoken[3] == "Hacker mode activated, Chief."  # the greeting comes once per launch
+
+
+def test_opening_the_app_wakes_listens_and_greets_once(client, monkeypatch):
+    from app.core import power
+    spoken, started = [], []
+
+    async def start(mode, _conversation=None):
+        started.append(mode)
+        monkeypatch.setattr(main.engine, "mode", mode)
+    monkeypatch.setattr(main.engine.speaker, "say", spoken.append)
+    monkeypatch.setattr(main.engine, "start", start)
+    monkeypatch.setattr(main.engine, "mode", "off")
+    monkeypatch.setattr(main.engine.recognizer, "downloaded", lambda: True)
+    power.start_asleep()
+    assert client.post("/api/v1/system/open").json()["microphone_active"]
+    client.post("/api/v1/system/open")
+    assert not gateway.stopped and started == ["conversation"]
+    assert len(spoken) == 1 and "It's " in spoken[0] and "Cyber Cat is online" in spoken[0]
+
+
+async def test_stopping_while_the_microphone_starts_keeps_it_off(monkeypatch):
+    from app.voice.engine import VoiceEngine
+    voice = VoiceEngine()
+    release = threading.Event()
+    monkeypatch.setattr("app.voice.engine.neural.ready", lambda _language: False)
+    monkeypatch.setattr("app.voice.engine.neural.fetch", lambda _language: None)
+    monkeypatch.setattr(voice.recognizer, "downloaded", lambda: True)
+    monkeypatch.setattr(voice.recognizer, "load", lambda: release.wait(5))
+    starting = asyncio.create_task(voice.start("conversation"))
+    await asyncio.sleep(0.05)
+    await voice.stop()
+    release.set()
+    await starting
+    assert voice.mode == "off" and voice._task is None
 
 
 def test_every_launch_starts_asleep():
