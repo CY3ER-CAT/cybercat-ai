@@ -6,7 +6,7 @@ from sqlalchemy import func, select, update
 
 from app.agents import planner
 from app.agents.specs import AGENTS, Agent, choose
-from app.computer import apps, everyday, sites
+from app.computer import apps, everyday, settings, sites
 from app.connections import hub, whatsapp
 from app.connections.catalog import CATALOG
 from app.core import faces, modes
@@ -253,7 +253,7 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
                 on_text(reply)
             bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="companion"))
             return reply
-        if not images and (reply := await brain.switch_directly(text) or await whatsapp.open_directly(text, ctx) or await brain.download_directly(text, _announce if ctx.origin == "local" else None) or await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)
+        if not images and (reply := await brain.switch_directly(text) or await whatsapp.open_directly(text, ctx) or await settings.open_directly(text, ctx) or await brain.download_directly(text, _announce if ctx.origin == "local" else None) or await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)
                            or await hub.connect_directly(text, ctx) or await everyday.answer_directly(text, ctx)):
             if on_text:
                 on_text(reply)

@@ -37,6 +37,7 @@ class Window:
         self.api = AS
         if not AS.AXIsProcessTrusted():
             adapter.request_permissions()
+            adapter.open_url("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility", None)
             raise PermissionError("macOS must allow me to control WhatsApp: switch on CY3ER CAT in System Settings > Privacy & Security > Accessibility, "
                                   "then ask again")
         if subprocess.run(["/usr/bin/open", "-b", APP], capture_output=True, timeout=20).returncode:

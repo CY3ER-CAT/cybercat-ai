@@ -1359,3 +1359,13 @@ async def test_whatsapp_chooses_the_right_chat_and_asks_before_sending(ai, monke
     with pytest.raises(Denied):
         await job
     assert not worked
+
+
+# --- pages of System Settings ---
+@pytest.mark.parametrize("text,found", [
+    ("So, what's up? Open settings and type storage and open the storage and tell me how many available storage in that.", ("storage", True)),
+    ("open wifi settings", ("wi-fi", False)), ("open settings and go to accessibility", ("accessibility access", False)), ("open storage and tell me how much is left", ("storage", True)),
+    ("open settings", None), ("open the settings file in my storage folder", None), ("open sound settings and turn off alerts", None), ("add dark mode settings to my website", None)])
+def test_settings_pages_open_without_a_model(text, found):
+    from app.computer.settings import parse
+    assert parse(text) == found

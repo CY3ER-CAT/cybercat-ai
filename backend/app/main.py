@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 
 from app.agents import tools as agent_tools
 from app.api.routes import api
-from app.computer import everyday, sites
+from app.computer import everyday, settings, sites
 from app.computer import tools as computer_tools
 from app.connections import chats, gmail, hub, whatsapp
 from app.connections.telegram import bot
@@ -39,7 +39,7 @@ ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420
 
 
 def register_tools() -> None:
-    for module in (files, terminal, web, computer_tools, sites, everyday, gmail, chats, hub, whatsapp, agent_tools, scanner, skills):
+    for module in (files, terminal, web, computer_tools, sites, everyday, settings, gmail, chats, hub, whatsapp, agent_tools, scanner, skills):
         module.register()
 
 
