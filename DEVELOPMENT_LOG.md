@@ -127,3 +127,7 @@ Choices:
 - Speech recognition and replies are English only. Names can be added under Voice > Words I should know.
 - When Chief speaks over an answer, the cat pauses, listens, finishes the answer, then acts. Its own echo is judged by expected loudness,
   so quiet speech, or speech over a very loud cat, can be missed.
+
+## 2026-12-16: WhatsApp by chat name
+- connections/whatsapp.py finds a chat by name in the Mac app, checks the opened name, writes the message, and sends it after approval.
+  Plain requests need no model. It needs Accessibility, which macOS forgets after each rebuild because the app has no Apple certificate.

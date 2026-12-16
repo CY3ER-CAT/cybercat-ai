@@ -1330,3 +1330,32 @@ async def test_words_spoken_during_an_answer_do_not_cut_it_off(ai, monkeypatch):
     assert order == ["tell me a story", "and open WhatsApp"] and not stopped
     voice.heard("stop", "en", during=True)
     assert stopped
+
+
+# --- WhatsApp by chat name ---
+@pytest.mark.parametrize("text,found", [
+    ("Open WhatsApp and open the chat. Let's meet and type hi.", ("Let's meet", "hi", False)), ("open whatsapp and go to the chat with Ravi", ("Ravi", "", False)),
+    ("send good night to Amma on WhatsApp", ("Amma", "good night", True)), ("message Ravi on WhatsApp that I will be late", ("Ravi", "I will be late", True)),
+    ("open Ravi's chat in whatsapp", ("Ravi", "", False)), ("open WhatsApp", None), ("build a whatsapp clone", None)])
+def test_whatsapp_requests_need_no_model(text, found):
+    from app.connections.whatsapp import parse
+    got = parse(text)
+    assert (tuple(got.values()) if got else None) == found
+
+
+async def test_whatsapp_chooses_the_right_chat_and_asks_before_sending(ai, monkeypatch):
+    from app.connections import whatsapp
+    from app.security.gateway import Context, Denied
+    rows = [("Ravi Kumar, see you, 10:30", 1), ("Ravi, ok, Yesterday", 2), ("Lets Meat, photo", 3)]
+    assert [whatsapp.choose(n, rows)[0] for n in ("ravi", "Ravi kumar", "Let's meet", "Priya")] == [2, 1, 3, None]
+    monkeypatch.setattr(whatsapp, "IS_MAC", True)
+    monkeypatch.setattr(gateway, "stopped", False)
+    worked = []
+    monkeypatch.setattr(whatsapp, "_work", lambda args: worked.append(args.chat) or "ok")
+    job = asyncio.create_task(gateway.execute("whatsapp_chat", {"chat": "Ravi", "text": "hi", "send": True}, Context()))
+    await asyncio.sleep(0.05)
+    assert not worked
+    gateway.decide(next(iter(gateway._waiting)), False)
+    with pytest.raises(Denied):
+        await job
+    assert not worked
