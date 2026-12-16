@@ -396,7 +396,7 @@ def test_segmenter_hears_a_quiet_voice_in_a_noisy_room_but_not_the_room():
     found = [a for block in sound(0.008, 100) + sound(0.017, 40) + sound(0.008, 60) if (a := seg.feed(block)) is not None]
     assert len(found) == 1
     seg = Segmenter()
-    assert not [a for block in sound(0.008, 600) if (a := seg.feed(block)) is not None]
+    assert all(seg.feed(block) is None for block in sound(0.008, 600))
 
 
 def test_mouth_follows_the_audio(tmp_path):
