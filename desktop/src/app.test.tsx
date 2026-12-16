@@ -8,7 +8,7 @@ vi.mock('./api', () => ({ api: (...a: any[]) => api(...a), listen: (_e: any, up:
 vi.mock('./shell', async (real) => ({ ...(await real<object>()), isOpen: async () => windowOpen }))
 vi.mock('./scene/Scene', () => ({ Scene: () => null }))
 import { App } from './App'
-import { feel, feltNow, moodAskedFor, moodOfChief, moodOfSpeech } from './mood'
+import { COLORS, colorAskedFor, FACES, feel, feeling, feltNow, moodAskedFor, moodOfChief, moodOfSpeech } from './mood'
 import { coreState, mouthNow, sound, useStore } from './store'
 
 const first = useStore.getState()
@@ -195,7 +195,7 @@ test('a service connects through its own page, and the service can open the Apps
 })
 
 test('the face follows the words', () => {
-  const said: [string, string | null][] = [['Good morning, Chief.', 'happy'], ['Vercel is connected, Chief.', 'happy'], ['GitHub is not connected.', 'sad'], ["Sorry, I couldn't open that.", 'sad'],
+  const said: [string, string | null][] = [['Good morning, Chief.', 'happy'], ['Vercel is connected, Chief.', null], ['Opened WhatsApp, Chief.', null], ['YouTube is open and ready.', null], ['GitHub is not connected.', 'sad'], ["Sorry, I couldn't open that.", 'sad'],
     ['Careful, that email looks suspicious.', 'worried'], ['Wow, that is a lot of files!', 'surprised'], ['Shall I send it?', 'curious'], ["You're welcome, Chief.", 'love'], ['மன்னிக்கவும் Chief', 'sad'], ['The sky is blue.', null]]
   for (const [text, mood] of said) expect([text, moodOfSpeech(text)]).toEqual([text, mood])
   expect(moodOfChief('thank you so much')).toBe('love')
@@ -219,4 +219,21 @@ test('a voice question shows the thinking face until the answer', () => {
   expect(coreState(useStore.getState())).toBe('thinking')
   useStore.getState().handle({ type: 'voice', state: 'speaking' })
   expect(coreState(useStore.getState())).toBe('speaking')
+})
+
+test('the face chosen by the AI wins over guessing from words', () => {
+  Object.assign(feeling, { mood: null, until: 0, held: false })
+  useStore.getState().handle({ type: 'lips', shapes: [[0, 0]], step: 0.04, text: 'Sorry, I could not resist that joke.', face: 'laugh' })
+  expect(feltNow()).toBe('laugh')
+  useStore.getState().handle({ type: 'lips', shapes: [[0, 0]], step: 0.04, text: 'Good morning!', face: 'neutral' })
+  expect(feltNow()).toBe('neutral')
+  expect(FACES.neutral.smile).toBe(0)
+})
+
+test('Chief can choose a colour, but work about colours is left alone', () => {
+  expect(colorAskedFor('Show me your angry face with red color.')).toBe(COLORS.red)
+  expect(colorAskedFor('turn purple')).toBe(COLORS.purple)
+  expect(colorAskedFor('go back to your normal colour')).toBe('normal')
+  for (const text of ['make the button red', 'build a red website for you', 'I like red apples', 'what is the weather']) expect(colorAskedFor(text)).toBeNull()
+  expect(moodAskedFor('show mw your angry face')).toBe('angry')
 })

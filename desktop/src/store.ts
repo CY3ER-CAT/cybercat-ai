@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { api } from './api'
-import { feel, moodAskedFor, moodOfChief, moodOfSpeech } from './mood'
+import { colorAskedFor, feel, feeling, feltNow, moodAskedFor, moodOfChief, moodOfSpeech } from './mood'
 
 export type Message = { id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; meta: Record<string, any> }
 export type Approval = {
@@ -45,6 +45,8 @@ export function mouthNow(now = performance.now()): [number, number] {
 /** The cat's face answers Chief at once, before any words do. */
 const react = (text: string) => {
   const asked = moodAskedFor(text)
+  const color = colorAskedFor(text)
+  if (color) feeling.color = color === 'normal' ? null : color
   if (asked) feel(asked, 9, true)
   else feel(moodOfChief(text), 4)
 }
@@ -125,10 +127,13 @@ export const useStore = create<State>((set, get) => ({
           break
         }
         if (state.messages.some((m) => m.id === message.id)) break
-        if (message.role === 'assistant') feel(moodOfSpeech(message.content.slice(0, 500)), 5) // a typed answer is not spoken
+        if (message.role === 'assistant') { if (!feltNow()) feel(moodOfSpeech(message.content.slice(0, 500)), 5) } // an answer made without the AI has no expression of its own
         set({ messages: [...state.messages, message], stream: message.role === 'assistant' ? '' : state.stream })
         break
       }
+      case 'face':
+        feel(event.mood, 6)
+        break
       case 'heard':
         react(event.text)
         break
@@ -164,7 +169,7 @@ export const useStore = create<State>((set, get) => ({
         set({ stopped: event.value })
         break
       case 'lips':
-        if (event.text) feel(moodOfSpeech(event.text), event.shapes.length * event.step + 2.5)
+        if (event.text) feel(event.face ?? moodOfSpeech(event.text), event.shapes.length * event.step + 2.5)
         Object.assign(sound, { lips: event.shapes, step: event.step, started: performance.now() })
         break
       case 'voice': {

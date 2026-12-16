@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
+from app.core import faces
 from app.core.config import IS_MAC, IS_WINDOWS, data_dir
 from app.core.events import bus
 from app.database.session import get_pref
@@ -143,17 +144,17 @@ class Speaker:
     """Speaks sentences in order. `stop` cuts the current one off immediately."""
 
     def __init__(self) -> None:
-        self.queue: asyncio.Queue[str] = asyncio.Queue()
+        self.queue: asyncio.Queue[tuple[str, str | None]] = asyncio.Queue()
         self.process: asyncio.subprocess.Process | None = None
         self.speaking = False
         self.turn = 0  # goes up on every stop, so prepared speech is dropped
         self._task: asyncio.Task | None = None
 
-    def say(self, text: str) -> None:
+    def say(self, text: str, face: str | None = None) -> None:
         text = re.sub(r"```.*?```", " code omitted ", text, flags=re.DOTALL)
         text = re.sub(r"https?://\S+", "link", re.sub(r"[*_`#>|]", "", text)).strip()
         if text:
-            self.queue.put_nowait(text)
+            self.queue.put_nowait((text, face))
             if self._task is None or self._task.done():
                 self._task = asyncio.create_task(self._drain())
 
@@ -164,7 +165,7 @@ class Speaker:
             with tempfile.TemporaryDirectory(prefix="cy3er-tts-") as folder:
                 count, upcoming = 0, None
                 while upcoming or not self.queue.empty():
-                    turn, text, current = upcoming or self._prepare(folder, count)
+                    turn, words, current = upcoming or self._prepare(folder, count)
                     upcoming, count = None, count + 1
                     path = await current
                     if turn != self.turn:
@@ -172,18 +173,18 @@ class Speaker:
                     # Prepare the next sentence while this one plays, so there is no gap.
                     if not self.queue.empty():
                         upcoming = self._prepare(folder, count)
-                    await self._play(path, text)
+                    await self._play(path, *words)
         except (OSError, RuntimeError, httpx.HTTPError) as exc:
             bus.publish("voice", state="error", detail=f"Speech failed: {type(exc).__name__}")
         finally:
             self.speaking = False
             bus.publish("voice", state="idle")
 
-    def _prepare(self, folder: str, number: int) -> tuple[int, str, asyncio.Task]:
+    def _prepare(self, folder: str, number: int) -> tuple[int, tuple[str, str | None], asyncio.Task]:
         target = Path(folder, str(number))
         target.mkdir()
-        text = self.queue.get_nowait()
-        return self.turn, text, asyncio.create_task(self.synthesize(text, target))
+        words = self.queue.get_nowait()
+        return self.turn, words, asyncio.create_task(self.synthesize(words[0], target))
 
     async def synthesize(self, text: str, folder: Path) -> Path:
         tamil = bool(TAMIL.search(text))
@@ -227,14 +228,14 @@ class Speaker:
             raise RuntimeError(error.decode(errors="replace")[:200] or "Speech synthesis failed")
         return path
 
-    async def _play(self, path: Path, text: str = "") -> None:
+    async def _play(self, path: Path, text: str = "", face: str | None = None) -> None:
         if IS_MAC:
             argv = ["/usr/bin/afplay", "-v", str(get_pref("voice_volume", 1.0)), str(path)]
         else:
             argv = [sys.executable, "-c", "import sys,winsound;winsound.PlaySound(sys.argv[1],winsound.SND_FILENAME)", str(path)]
         shapes = await asyncio.to_thread(mouth_shapes, path)
         self.process = await asyncio.create_subprocess_exec(*argv)
-        bus.publish("lips", step=LIP_STEP, shapes=shapes, text=text[:400])  # sent whole, so mouth and expression stay in time
+        bus.publish("lips", step=LIP_STEP, shapes=shapes, text=text[:400], face=face)  # sent whole, so mouth and expression stay in time
         try:
             await self.process.wait()
         finally:
@@ -466,13 +467,19 @@ class VoiceEngine:
                 row = Conversation(title="Voice conversation")
                 s.add(row)
             self.conversation_id = row.id
-        buffer = ""
+        buffer, mood = "", None
+
+        def utter(sentence: str) -> None:
+            nonlocal mood
+            face, words = faces.split(sentence)
+            mood = face or mood  # a feeling lasts until the next tag
+            self.speaker.say(words, mood)
 
         def speak(chunk: str) -> None:
             nonlocal buffer
             buffer += chunk
             while match := SENTENCE.match(buffer):
-                self.speaker.say(match[1])
+                utter(match[1])
                 buffer = buffer[match.end():]
 
         bus.publish("voice", state="thinking")
@@ -480,7 +487,7 @@ class VoiceEngine:
             await asyncio.wait({running})
         try:
             reply = await chat(self.conversation_id, text, voice=True, on_text=speak)
-            self.speaker.say(buffer or ("" if SENTENCE.match(reply) else reply))
+            utter(buffer or ("" if SENTENCE.match(reply) else reply))
         except ValueError as exc:
             self.speaker.say(str(exc))
         self._open_until = time.monotonic() + 25

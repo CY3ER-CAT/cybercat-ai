@@ -109,3 +109,8 @@ Choices:
 - Speaking again used to cancel the answer and start the next before the first had ended, which made the cat say it was still working. It now
   waits for the cancelled one. Planned jobs and open approvals are not cancelled by talking; the newest question is answered afterwards.
 - Service tools are judged by whole words, so reading a "deployment" no longer asks for approval.
+
+## 2026-12-16: Faces that suit the situation
+- The AI marks its reply with hidden <face:...> tags (core/faces.py), spoken in time with each sentence. Word rules are only for replies made
+  without the AI, and routine words such as "opened" no longer cause a smile. The resting face is neutral.
+- Angry turns the cat red, and Chief can ask for a colour. All everyday agents can open desktop apps.

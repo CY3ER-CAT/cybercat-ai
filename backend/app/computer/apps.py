@@ -11,7 +11,7 @@ from app.security.gateway import Context, gateway
 FOLDERS = ("/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", "~/Applications")
 ALIASES = {"appletv": "tv", "vscode": "visualstudiocode", "code": "visualstudiocode", "brave": "bravebrowser", "chrome": "googlechrome",
            "edge": "microsoftedge", "word": "microsoftword", "excel": "microsoftexcel", "settings": "systemsettings", "quicktime": "quicktimeplayer"}
-_OPEN = re.compile(rf"{_START}(?:open(?: up)?|launch|start)\s+(?:the\s+|my\s+)?(?P<app>[\w &'-]{{2,40}}?){_END}", re.IGNORECASE)
+_OPEN = re.compile(rf"{_START}(?:i (?:told|asked|want)(?: you)? to )?(?:open(?: up)?|launch|start)\s+(?:the\s+|my\s+)?(?P<app>[\w &'-]{{2,40}}?)(?:\s+(?:in|on) (?:my |the |this )?(?:desktop|mac|macbook|computer|laptop))?{_END}", re.IGNORECASE)
 
 
 def installed() -> dict[str, str]:

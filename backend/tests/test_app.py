@@ -427,7 +427,7 @@ async def test_interrupting_drops_prepared_speech(monkeypatch):
         await asyncio.sleep(0.01)
         return text
 
-    async def play(path, _text=""):
+    async def play(path, _text="", _face=None):
         played.append(path)
         await asyncio.sleep(0.2)
     monkeypatch.setattr(speaker, "synthesize", synthesize)
@@ -570,7 +570,7 @@ def test_installed_apps_are_found_even_if_misheard(monkeypatch):
     names = ["WhatsApp", "TV", "Telegram", "Terminal", "Notes", "Visual Studio Code"]
     monkeypatch.setattr(apps, "installed", lambda: {apps._plain(n): n for n in names})
     for text, name in [("Open WhatsApp.", "WhatsApp"), ("Open VARTS app.", "WhatsApp"), ("open Apple TV", "TV"), ("please launch VS Code fast", "Visual Studio Code"),
-                       ("open telegam", "Telegram"), ("open terminal", "Terminal"), ("open terminol", None), ("open it fast", None),
+                       ("open telegam", "Telegram"), ("open terminal", "Terminal"), ("open terminol", None), ("I told to open Telegram app in my desktop.", "Telegram"), ("open notes on my mac", "Notes"), ("open it fast", None),
                        ("open notes.txt", None), ("open WhatsApp and message Ravi", None), ("open the report I wrote yesterday", None)]:
         assert apps.find(text) == name, text
 
@@ -1061,7 +1061,7 @@ def test_service_requests_reach_the_apps_agent(text, agent):
 # --- talking again before the answer ---
 async def test_speaking_again_replaces_the_question_without_complaints(ai, monkeypatch):
     voice, spoken = main.engine, []
-    monkeypatch.setattr(voice.speaker, "say", spoken.append)
+    monkeypatch.setattr(voice.speaker, "say", lambda text, _face=None: spoken.append(text))
     monkeypatch.setattr(voice, "mode", "conversation")
     monkeypatch.setattr(voice, "conversation_id", None)
     monkeypatch.setattr(voice, "_reply", None)
@@ -1083,7 +1083,7 @@ async def test_speaking_again_replaces_the_question_without_complaints(ai, monke
 
 async def test_a_long_job_survives_talking_and_the_question_is_answered_after(ai, monkeypatch):
     voice, spoken, order = main.engine, [], []
-    monkeypatch.setattr(voice.speaker, "say", spoken.append)
+    monkeypatch.setattr(voice.speaker, "say", lambda text, _face=None: spoken.append(text))
     monkeypatch.setattr(voice, "mode", "conversation")
     monkeypatch.setattr(voice, "conversation_id", conversation())
     monkeypatch.setattr(voice, "_reply", None)
@@ -1122,3 +1122,32 @@ async def test_a_misheard_service_name_still_opens_its_page(service, monkeypatch
     for text in ("connect to my varcel account", "connect to notions", "connect to the projector"):
         await hub.connect_directly(text, Context())
     assert asked == ["vercel", "notion"]
+
+
+# --- expressions ---
+def test_face_tags_are_removed_even_when_split_between_pieces():
+    from app.core.faces import Stream, split
+    assert split("<face:sad>Sorry, Chief.") == ("sad", "Sorry, Chief.")
+    assert split("a < b and <b>bold</b>") == (None, "a < b and <b>bold</b>")
+    assert split("<face:evil>hi") == (None, "hi")
+    stream, seen, shown = Stream(), [], ""
+    for piece in ("<fa", "ce:neu", "tral> Why? 1 <", " 2. ", "<face:laugh>Ha", "!"):
+        mood, text = stream.feed(piece)
+        seen += [mood] if mood else []
+        shown += text
+    assert seen == ["neutral", "laugh"] and shown == "Why? 1 < 2. Ha!"
+
+
+async def test_the_chosen_face_travels_with_each_spoken_sentence_and_is_never_shown(ai, monkeypatch):
+    said = []
+    monkeypatch.setattr(main.engine.speaker, "say", lambda text, face=None: said.append((text.strip(), face)))
+    monkeypatch.setattr(main.engine, "mode", "conversation")
+    monkeypatch.setattr(main.engine, "conversation_id", conversation())
+    monkeypatch.setattr(main.engine, "_reply", None)
+    ai([("text", "<face:neu"), ("text", "tral>Why do cats hate rain? "), ("text", "They fear the poodles. <face:laugh>Poodles! ")])
+    main.engine.heard("tell me a joke", "en")
+    await main.engine._reply
+    assert [s for s in said if s[0]] == [("Why do cats hate rain?", "neutral"), ("They fear the poodles.", "neutral"), ("Poodles!", "laugh")]
+    with db() as s:
+        stored = s.get(Conversation, main.engine.conversation_id).messages[-1].content
+    assert stored == "Why do cats hate rain? They fear the poodles. Poodles!"

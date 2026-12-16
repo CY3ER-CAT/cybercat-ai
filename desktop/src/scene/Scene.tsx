@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing'
 import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { FACES, type Face, feltNow, type Mood } from '../mood'
+import { COLORS, FACES, type Face, feeling, feltNow, type Mood } from '../mood'
 import { type CoreState, coreState, type Mode, MODES, mouthNow, useStore } from '../store'
 import { catHead } from './catGeometry'
 import * as glsl from './shaders'
@@ -244,7 +244,8 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
     const slit = CHARACTER[(s.settings.mode ?? 'normal') as Mode].pupil / CHARACTER.normal.pupil // each mode keeps its own eyes
     const delta = animate ? Math.min(raw, 0.05) : 100 // still mode jumps straight to the final pose
     if (animate) u.uTime.value += delta
-    u.uColor.value.lerp(target.set(look.color), 1 - Math.exp(-delta * 2))
+    const tint = current === 'idle' ? (feltNow() === 'angry' ? feeling.color ?? COLORS.red : feeling.color) : null // asleep and warnings keep their own colour
+    u.uColor.value.lerp(target.set(tint ?? look.color), 1 - Math.exp(-delta * 2))
     u.uEnergy.value = damp(u.uEnergy.value, look.energy, 2.5, delta)
     if (animate) u.uFlow.value += delta * 0.25
     u.uPower.value = damp(u.uPower.value, look.power, 3, delta)
