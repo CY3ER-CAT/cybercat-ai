@@ -88,7 +88,7 @@ class Ollama(Provider):
                 item["tool_name"] = m["name"]
             converted.append(item)
         body = {"model": model, "messages": converted, "stream": True, "think": False, "keep_alive": "10m",
-                "options": {"num_ctx": 16384, "num_predict": max_tokens}}
+                "options": {"num_ctx": 16384, "num_predict": max_tokens, "temperature": 0.3 if tools or schema else 0.7}}
         if tools:
             body["tools"] = [{"type": "function", "function": t} for t in tools]
         if schema:

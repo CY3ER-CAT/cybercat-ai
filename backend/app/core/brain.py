@@ -20,7 +20,7 @@ _ASK = re.compile(
     r"(?:\W+(?:please|bro|chief|now|instead|again|fast))*\W*$", re.IGNORECASE)
 _GET = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|yes|please|chief|bro|cyber ?cat|can you|could you|now)\W+)*(?:download|install|get|pull|fetch)(?:\s+(?:the|your|my|a))?\s+"
                   r"(?:local|locl|loacl|low ?cal|offline|o?llama|qwen)(?:\s+(?:ai|llm))?(?:\s+(?:model|modal|brain|ai))?(?:\W+(?:please|bro|chief|now))*\W*$", re.IGNORECASE)
-MODEL, SIZE = "qwen3.5:9b", 6.6  # GB
+MODEL, SIZE = "qwen3.5:2b", 2.7  # GB; chosen for quick answers, the 9b version is cleverer but slow
 MISSING = f"The local model is not on this computer. Say: download local model. It is about {SIZE} GB, and I'll switch when it's done"
 LIMIT = re.compile(r"\blimit\b|\bquota\b|\bout of (?:extra )?usage\b", re.IGNORECASE)
 
@@ -132,7 +132,7 @@ async def switch_directly(text: str) -> str | None:
         return f"I couldn't switch, Chief. {exc}"
     if brain == "claude":
         return "I'm using Claude now, Chief."
-    return "I'm using the local model on this computer now, Chief. It's slower, but has no limit. Say switch to Claude to go back."
+    return "I'm using the local model on this computer now, Chief. It's quick and has no limit, but Claude is cleverer for big jobs. Say switch to Claude to go back."
 
 
 def explain(error: str) -> str:

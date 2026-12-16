@@ -1170,7 +1170,7 @@ async def test_the_local_model_can_be_downloaded_by_asking(ai, monkeypatch):
         assert json.loads(request.content)["model"] == brain.MODEL
         with db() as s:
             s.add(AIModel(provider_id=s.scalar(select(AIProvider.id).where(AIProvider.name == "ollama")), name=brain.MODEL, capabilities=["tools"]))
-        lines = [{"status": "pulling"}, *({"total": 6_600_000_000, "completed": 660_000_000 * n} for n in range(11)), {"status": "success"}]
+        lines = [{"status": "pulling"}, *({"total": 2_700_000_000, "completed": 270_000_000 * n} for n in range(11)), {"status": "success"}]
         return httpx.Response(200, text="\n".join(map(json.dumps, lines)))
     monkeypatch.setattr(power, "start_ollama", yes)
     monkeypatch.setattr(brain, "warm", nothing)
@@ -1215,3 +1215,17 @@ async def test_a_used_up_claude_limit_can_be_escaped_by_voice(ai, monkeypatch):
     assert "local model" in await orchestrator.chat(conversation(), "switch to local model")
     assert router.candidates("fast")[0].provider == "ollama"
     set_pref("brain", "local")
+
+
+async def test_a_small_local_model_gets_short_instructions_and_cannot_loop(ai):
+    with db() as s:
+        s.scalar(select(AIModel).where(AIModel.name == "local")).name = "qwen3.5:2b"
+    again = [("tool", {"id": "1", "name": "list_tasks", "args": {}})]
+    add = [("tool", {"id": "1", "name": "add_task", "args": {"title": "Call Amma"}})]
+    fake = ai([("text", "Hello Chief")], again, again, [("text", "You have no tasks, Chief.")], add, again, again, again)
+    await orchestrator.chat(conversation(), "how are you", on_text=lambda _t: None)
+    assert await orchestrator.chat(conversation(), "remind me what my tasks are") == "You have no tasks, Chief."
+    assert await orchestrator.chat(conversation(), "remind me to call Amma") == "That's done, Chief."
+    small_talk, _first, _second, last = fake.seen[:4]
+    assert len(small_talk[1][0]["content"]) < 1200 and "face:" not in small_talk[1][0]["content"] and small_talk[2] == []
+    assert last[2] == []

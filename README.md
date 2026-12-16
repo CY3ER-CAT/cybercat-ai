@@ -7,7 +7,7 @@ researches the web, remembers what you tell it, and operates your desktop. It as
 
 ## Install on a Mac
 
-1. Install [Ollama](https://ollama.com) (CY3ER CAT opens it for you), then run `ollama pull qwen3.5:9b` and `ollama pull qwen3-embedding:0.6b`.
+1. Install [Ollama](https://ollama.com) (CY3ER CAT opens it for you), then run `ollama pull qwen3.5:2b` and `ollama pull qwen3-embedding:0.6b`.
 2. Run `scripts/build-mac.sh` (needs uv, Node 22+ and Rust), then open the `.dmg` in
    `desktop/src-tauri/target/release/bundle/dmg` and drag CY3ER CAT to Applications.
 3. Follow the short checklist in the app and grant Accessibility and Screen Recording when asked.

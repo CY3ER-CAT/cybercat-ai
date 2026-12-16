@@ -32,7 +32,7 @@ and counts toward your plan's limits. This is for your own use on your own compu
 other people, Anthropic's terms ask for API keys instead: see https://code.claude.com/docs/en/legal-and-compliance.
 
 Say "switch to local model" to use the model on this computer instead, for example when the Claude limit is used up, and "switch to
-Claude" to go back. "Download local model" fetches it (about 6.6 GB).
+Claude" to go back. "Download local model" fetches it (about 2.7 GB).
 
 ## Cloud models
 Settings > AI providers: save a key, press Test, turn on "Allow cloud models", then choose a model for each kind of work.
@@ -59,6 +59,6 @@ The computer must be awake. Never forward port 8738 from your router.
 
 ## Problems
 - **"Every model failed"**: open the Ollama app, then Settings > ollama > Test.
-- **Slow replies or memory above 90%**: the 9B model needs about 7 GB. Close other apps or use a smaller model.
+- **Slow replies or memory above 90%**: switch to Claude, or close other apps while using the local model.
 - **Clicks do nothing**: after rebuilding the app, macOS may need Accessibility switched off and on again.
 - **Service log**: `service.log` in the data folder.

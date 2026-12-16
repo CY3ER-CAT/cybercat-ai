@@ -119,3 +119,5 @@ Choices:
 - "Switch to local model", "switch to Claude" and "download local model" (core/brain.py) need no AI, so they work when the Claude limit is
   used up; that message now says so and when it resets. The choice changes only if the new brain works.
 - Happy, laughing and loving faces are much softer.
+- Default local model is now qwen3.5:2b for quick answers. Small models get short instructions, few tools, no planning, and are stopped when
+  they repeat a step.

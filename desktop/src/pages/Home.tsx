@@ -48,7 +48,7 @@ function Setup() {
           await api('computer/run', 'POST', { tool: 'open_app', args: { name: 'Ollama' } })
           await new Promise((r) => setTimeout(r, 4000))
           const { models: count } = await api('providers/ollama/test', 'POST')
-          if (!count) throw new Error('Ollama is open but has no model. In Terminal, run: ollama pull qwen3.5:9b')
+          if (!count) throw new Error('Ollama is open but has no model. In Terminal, run: ollama pull qwen3.5:2b')
         }
         await models.reload()
       } },
