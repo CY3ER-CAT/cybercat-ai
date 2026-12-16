@@ -24,11 +24,11 @@ _opening = asyncio.Lock()
 _starting: asyncio.Task | None = None
 
 
-async def start_ollama() -> None:
-    """Open the Ollama app in the background if the local AI is not answering, then load its model list."""
+async def start_ollama() -> bool:
+    """Open the Ollama app in the background if the local AI is not answering, then load its model list. False if it could not."""
     try:
         await router.refresh("ollama")
-        return
+        return True
     except ProviderError:
         pass
     if IS_MAC:
@@ -36,7 +36,7 @@ async def start_ollama() -> None:
     elif IS_WINDOWS:
         command = [os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama app.exe")]
     else:
-        return
+        return False
     try:
         process = await asyncio.create_subprocess_exec(*command, stderr=asyncio.subprocess.DEVNULL)
         missing = IS_MAC and await process.wait() != 0
@@ -44,14 +44,21 @@ async def start_ollama() -> None:
         missing = True
     if missing:
         bus.publish("notice", text="I need the free Ollama app for my local AI. Install it from ollama.com, then reopen me.")
-        return
+        return False
     for _ in range(40):
         await asyncio.sleep(1)
         with contextlib.suppress(ProviderError):
             await router.refresh("ollama")
             bus.publish("notice", text="My local AI is ready, Chief.")
-            return
+            return True
     bus.publish("notice", text="Ollama is taking too long to start. Please open it yourself.")
+    return False
+
+
+def later(job) -> None:
+    task = asyncio.create_task(job)
+    _jobs.add(task)
+    task.add_done_callback(_jobs.discard)
 
 
 def ensure_ollama() -> None:

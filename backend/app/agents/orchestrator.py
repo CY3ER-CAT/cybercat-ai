@@ -191,9 +191,15 @@ async def summarize(conversation_id: str) -> None:
             summary=summary, summarized_count=old[-1].seq))
 
 
+def _announce(text: str) -> None:
+    from app.voice.engine import engine
+    engine.speaker.say(text)
+
+
 async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, pinned: str | None = None,
                agent_id: str | None = None, voice: bool = False, images: list[str] | None = None, on_text=None) -> str:
     """Handle one user turn from any surface: desktop, voice or remote."""
+    from app.core import brain  # imported late: it depends on this module
     if conversation_id in active:
         raise ValueError("I'm still working on your last message in this conversation")
     active[conversation_id] = asyncio.current_task()
@@ -212,7 +218,7 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
                 on_text(reply)
             bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="companion"))
             return reply
-        if not images and (reply := await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)
+        if not images and (reply := await brain.switch_directly(text) or await brain.download_directly(text, _announce if ctx.origin == "local" else None) or await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)
                            or await hub.connect_directly(text, ctx)):
             if on_text:
                 on_text(reply)
@@ -259,7 +265,9 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
                                     pinned=pinned, on_text=emit)
             error = False
         except ProviderError as exc:
-            reply, error = f"I couldn't reach a model, Chief. {exc}", True
+            reply, error = brain.explain(str(exc)), True
+            if on_text:
+                on_text(f"<face:sad>{reply}")
         except asyncio.CancelledError:
             bus.publish("message", message=add_message(conversation_id, "assistant", "_Cancelled._", agent=agent.id))
             raise

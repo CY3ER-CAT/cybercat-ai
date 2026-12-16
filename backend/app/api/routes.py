@@ -17,6 +17,7 @@ from app.connections import gmail
 from app.connections.catalog import CATALOG
 from app.connections.hub import hub
 from app.connections.telegram import bot
+from app.core import brain as brain_choice
 from app.core import modes, power, service
 from app.core.config import VERSION
 from app.database import models as m
@@ -160,12 +161,7 @@ async def brain():
 @api.post("/brain")
 async def choose_brain(body: BrainBody):
     """Claude means every question goes to Claude, through the user's own Claude Code sign-in."""
-    if body.brain == "claude":
-        await ai.build("claude").models()  # fails with instructions if Claude Code is missing or signed out
-        await power.unload_models()
-    set_pref("brain", body.brain)
-    audit.record("brain.changed", brain=body.brain)
-    power.ensure_ollama()
+    await brain_choice.switch(body.brain)
     return await brain()
 
 

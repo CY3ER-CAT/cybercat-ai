@@ -5,7 +5,7 @@ export type Mood = 'neutral' | 'happy' | 'laugh' | 'love' | 'curious' | 'thinkin
 const SAID: [Mood, RegExp][] = [
   ['laugh', /😂|🤣|😹|\bha(ha)+\b|\bjust kidding\b|\bjoke\b/i],
   ['worried', /⚠|\b(careful|warning|suspicious|tampered|risky|at risk|danger\w*|watch out|don't reply)\b|எச்சரிக்கை|கவனம்/i],
-  ['sad', /\b(sorry|unfortunately|couldn't|could not|can't|cannot|failed|failure|wasn't|not connected|not available|blocked|no longer|went wrong|didn't work)\b|மன்னி|முடியவில்லை/i],
+  ['sad', /\b(sorry|unfortunately|couldn't|could not|can't|cannot|failed|failure|wasn't|not connected|not available|blocked|no longer|went wrong|didn't work|limit is used up)\b|மன்னி|முடியவில்லை/i],
   ['love', /❤|💙|😻|🥰|\b(love you|you're welcome|my pleasure|always here for you|proud of you)\b|நன்றி/i],
   ['surprised', /😮|😲|\b(wow|whoa|amazing|incredible|no way|surprising\w*|unbelievable)\b|ஆஹா/i],
   ['happy', /🎉|\b(good (morning|afternoon|evening|luck)|congrat\w*|well done|great job|i'm awake|glad|happy to hear)\b|வணக்கம்|வாழ்த்து/i], // not for routine things like "opened"
@@ -55,11 +55,11 @@ export type Face = { smile: number; brow: number; lift: number; squint: number; 
 const face = (f: Partial<Face>): Face => ({ smile: 0, brow: 0, lift: 0, squint: 0, wide: 0, blush: 0, tilt: 0, nod: 0, ears: 0, pupil: 0.24, open: 0, round: 0, gaze: [0, 0], ...f })
 export const FACES: Record<Mood, Face> = {
   neutral: face({}),
-  happy: face({ smile: 0.9, squint: 0.5, lift: 0.45, blush: 0.55, ears: -0.25, pupil: 0.42 }),
-  laugh: face({ smile: 1, squint: 1, lift: 0.8, blush: 0.8, nod: -0.1, ears: 0.15, pupil: 0.4, open: 0.6, round: 0.6 }),
-  love: face({ smile: 0.8, squint: 0.2, lift: 0.5, blush: 1, tilt: 0.12, ears: -0.2, pupil: 1 }),
+  happy: face({ smile: 0.32, squint: 0.3, lift: 0.3, blush: 0.2, ears: -0.25, pupil: 0.42 }),
+  laugh: face({ smile: 0.45, squint: 0.85, lift: 0.6, blush: 0.3, nod: -0.08, ears: 0.1, pupil: 0.4, open: 0.35, round: 0.2 }),
+  love: face({ smile: 0.28, squint: 0.2, lift: 0.4, blush: 0.5, tilt: 0.12, ears: -0.2, pupil: 1 }),
   curious: face({ smile: 0.05, lift: 0.7, wide: 0.35, tilt: 0.2, ears: -0.6, pupil: 0.6 }),
-  thinking: face({ smile: -0.05, brow: 0.3, lift: 0.5, squint: 0.15, tilt: -0.14, nod: -0.08, ears: 0.1, pupil: 0.22, gaze: [0.7, 0.8] }),
+  thinking: face({ smile: 0, brow: 0.3, lift: 0.5, squint: 0.15, tilt: -0.14, nod: -0.08, ears: 0.1, pupil: 0.22, gaze: [0.7, 0.8] }),
   focused: face({ smile: 0, brow: 0.45, lift: -0.2, squint: 0.3, nod: 0.06, ears: -0.35, pupil: 0.16 }),
   surprised: face({ smile: 0, lift: 1, wide: 1, nod: -0.05, ears: -0.7, pupil: 0.14, open: 0.5, round: -1 }),
   sad: face({ smile: -0.9, brow: -1, lift: 0.1, tilt: -0.08, nod: 0.14, ears: 0.8, pupil: 0.85, gaze: [0, -0.5] }),

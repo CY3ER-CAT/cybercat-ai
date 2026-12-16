@@ -1151,3 +1151,67 @@ async def test_the_chosen_face_travels_with_each_spoken_sentence_and_is_never_sh
     with db() as s:
         stored = s.get(Conversation, main.engine.conversation_id).messages[-1].content
     assert stored == "Why do cats hate rain? They fear the poodles. Poodles!"
+
+
+# --- downloading the local model ---
+async def test_the_local_model_can_be_downloaded_by_asking(ai, monkeypatch):
+    from app.core import brain, power
+    set_pref("brain", "claude")
+    with db() as s:
+        s.delete(s.scalar(select(AIModel).where(AIModel.name == "local")))
+
+    async def yes():
+        return True
+
+    async def nothing():
+        pass
+
+    def pull(request):
+        assert json.loads(request.content)["model"] == brain.MODEL
+        with db() as s:
+            s.add(AIModel(provider_id=s.scalar(select(AIProvider.id).where(AIProvider.name == "ollama")), name=brain.MODEL, capabilities=["tools"]))
+        lines = [{"status": "pulling"}, *({"total": 6_600_000_000, "completed": 660_000_000 * n} for n in range(11)), {"status": "success"}]
+        return httpx.Response(200, text="\n".join(map(json.dumps, lines)))
+    monkeypatch.setattr(power, "start_ollama", yes)
+    monkeypatch.setattr(brain, "warm", nothing)
+    monkeypatch.setattr("httpx.AsyncClient", lambda **k: REAL_CLIENT(transport=httpx.MockTransport(pull)))
+    said = []
+    monkeypatch.setattr(main.engine.speaker, "say", lambda text, _face=None: said.append(text))
+    assert "download local model" in await orchestrator.chat(conversation(), "switch to local model")
+    assert "downloading" in await orchestrator.chat(conversation(), "yes, download the local model")
+    await asyncio.gather(*power._jobs)
+    assert "I'm using it now" in said[-1] and router.candidates("fast")[0].model == brain.MODEL
+    set_pref("brain", "local")
+
+
+# --- switching brains by asking ---
+@pytest.mark.parametrize("text,brain", [("switch to local model", "local"), ("switch to loacl brain", "local"), ("Hey cyber cat, change to your local brain please", "local"),
+    ("run Ollama and switch to local model", "local"), ("use Ollama", "local"), ("go offline", "local"), ("switch back to Claude", "claude"), ("Switch to cloud model.", "claude"),
+    ("switch to hacker mode", None), ("what is a local model", None), ("upload it to the cloud", None), ("start a local server", None), ("use local storage in my app", None)])
+def test_brain_phrases(text, brain):
+    from app.core.brain import parse
+    assert parse(text) == brain
+
+
+async def test_a_used_up_claude_limit_can_be_escaped_by_voice(ai, monkeypatch):
+    from app.core import power
+    set_pref("brain", "claude")
+    ai(ProviderError("Claude: You've hit your limit \u00b7 resets 3:45pm (Asia/Calcutta)"))
+    said = []
+    reply = await orchestrator.chat(conversation(), "what is the time", on_text=said.append)
+    assert "limit is used up" in reply and "It resets 3:45pm." in reply and "switch to local model" in reply and "face:sad" in said[-1]
+
+    answers = [False, True]
+
+    async def start():
+        return answers.pop(0)
+
+    async def nothing():
+        pass
+    monkeypatch.setattr(power, "start_ollama", start)
+    monkeypatch.setattr("app.core.brain.warm", nothing)
+    assert "couldn't switch" in await orchestrator.chat(conversation(), "switch to local model")
+    assert router.candidates("fast")[0].provider == "claude"  # unchanged when it does not work
+    assert "local model" in await orchestrator.chat(conversation(), "switch to local model")
+    assert router.candidates("fast")[0].provider == "ollama"
+    set_pref("brain", "local")

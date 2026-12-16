@@ -131,6 +131,9 @@ export const useStore = create<State>((set, get) => ({
         set({ messages: [...state.messages, message], stream: message.role === 'assistant' ? '' : state.stream })
         break
       }
+      case 'brain':
+        void state.sync().catch(() => {})
+        break
       case 'face':
         feel(event.mood, 6)
         break

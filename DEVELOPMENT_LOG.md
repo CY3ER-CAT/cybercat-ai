@@ -114,3 +114,8 @@ Choices:
 - The AI marks its reply with hidden <face:...> tags (core/faces.py), spoken in time with each sentence. Word rules are only for replies made
   without the AI, and routine words such as "opened" no longer cause a smile. The resting face is neutral.
 - Angry turns the cat red, and Chief can ask for a colour. All everyday agents can open desktop apps.
+
+## 2026-12-16: Switching brains by asking
+- "Switch to local model", "switch to Claude" and "download local model" (core/brain.py) need no AI, so they work when the Claude limit is
+  used up; that message now says so and when it resets. The choice changes only if the new brain works.
+- Happy, laughing and loving faces are much softer.

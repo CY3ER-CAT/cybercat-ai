@@ -31,6 +31,9 @@ Install Claude Code, run `claude auth login`, then choose Claude under Settings 
 and counts toward your plan's limits. This is for your own use on your own computer, with your own sign-in. If you offer this app to
 other people, Anthropic's terms ask for API keys instead: see https://code.claude.com/docs/en/legal-and-compliance.
 
+Say "switch to local model" to use the model on this computer instead, for example when the Claude limit is used up, and "switch to
+Claude" to go back. "Download local model" fetches it (about 6.6 GB).
+
 ## Cloud models
 Settings > AI providers: save a key, press Test, turn on "Allow cloud models", then choose a model for each kind of work.
 Cloud models are used only where you pick them. Adding one for Tamil is recommended: the local model writes poor Tamil.
