@@ -201,6 +201,7 @@ _PATTERNS = [re.compile(_START + p + r"\W*$", re.IGNORECASE) for p in (
 
 
 def parse(text: str) -> dict | None:
+    text = re.sub(r"^\W*(?:and\W+)?(?=open the (?:chat|group)\b)", "open WhatsApp and ", text, flags=re.IGNORECASE)  # said after a pause
     for pattern in _PATTERNS:
         if match := pattern.match(text):
             found = match.groupdict()

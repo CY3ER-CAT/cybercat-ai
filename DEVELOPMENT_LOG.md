@@ -135,3 +135,8 @@ Choices:
 ## 2026-12-16: Screen, Settings pages, stable signature
 - "What is on my screen" takes one picture and gives it to the AI (computer/look.py). Settings pages open by link (computer/settings.py).
 - scripts/sign-mac.sh signs with a certificate kept in ~/.cy3er-signing, so macOS permissions survive updates on this computer.
+
+## 2026-12-16: Quicker commands
+- Speech runs on the Apple graphics chip (experimental in CTranslate2, falls back to the processor). Words are worked out during a pause, and
+  complete harmless commands (core/instant.py) start at once. Doubtful words are dropped.
+- "Create a new page" uses the Notion app shortcut (connections/notion.py). The 3D scene draws 30 times a second.

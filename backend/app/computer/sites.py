@@ -25,7 +25,7 @@ SEARCH = {
 }
 BROWSERS = {"brave": "Brave Browser", "chrome": "Google Chrome", "safari": "Safari", "firefox": "Firefox", "edge": "Microsoft Edge"}
 
-_START = r"^\W*(?:(?:hey|ok(?:ay)?|please|chief|bro|sir|cyber ?cat|can you|could you|just|now)\W+)*"
+_START = r"^\W*(?:(?:hey|ok(?:ay)?|please|chief|bro|sir|cyber ?cat|can you|could you|just|now|i (?:told|asked|want)(?: you)?(?: to| two| too)?)\W+)*"
 _END = r"(?:\W+(?:please|sir|bro|chief|now|fast|quickly|for me))*\W*$"
 _IN = r"(?:\s+(?:in|on|and|using|with)\s+(?:the\s+|my\s+)?(?P<browser>brave|brav|brab|chrome|safari|firefox|edge)(?:\s+browser)?)?"
 _NAMES = "|".join(sorted(map(re.escape, SITES), key=len, reverse=True)).replace("youtube", "you ?tube")

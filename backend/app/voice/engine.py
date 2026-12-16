@@ -5,6 +5,7 @@ The microphone opens only while the user has switched voice on. Audio stays in m
 import asyncio
 import logging
 import os
+import platform
 import re
 import sys
 import tempfile
@@ -30,6 +31,7 @@ RATE, BLOCK = 16_000, 480  # 30 ms blocks
 WAKE = re.compile(r"^\W*(?:hey|hay|hi|hello|ok|okay|a)?\W*(?:cyber|siber|cyba|saiber|cypher|சைபர்|சைபெர்)\W*(?:cat|kat|cad|cut|கேட்|கேட்டு?)\b[\s,.!?]*", re.IGNORECASE)
 TAMIL = re.compile(r"[஀-௿]")
 STOP_WORDS = re.compile(r"^\W*(?:stop(?: it| talking| now)?|quiet|be quiet|shut up|enough|நிறுத்து)\W*$", re.IGNORECASE)
+UNSURE = -0.85  # below this the words are mostly invented from noise
 SENTENCE = re.compile(r"(.+?[.!?।\n]+)(?=\s|$)", re.DOTALL)
 
 
@@ -66,9 +68,14 @@ class Recognizer:
             name = get_pref("stt_model", "small")
             if self._model is None or self._name != name:
                 # After the first download, load from disk only: voice then works offline.
-                self._model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=min(6, os.cpu_count() or 4),
-                                                           local_files_only=self.downloaded(),
-                                           download_root=str(data_dir() / "models"))
+                place = {"local_files_only": self.downloaded(), "download_root": str(data_dir() / "models")}
+                try:
+                    if not IS_MAC or platform.machine() != "arm64":
+                        raise ValueError("no Apple graphics chip")
+                    self._model = WhisperModel(name, device="mps", compute_type="float16", **place)  # twice as fast
+                except (ValueError, RuntimeError) as exc:
+                    log.info("speech on the processor: %s", exc)
+                    self._model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=min(6, os.cpu_count() or 4), **place)
                 self._name = name
 
     def transcribe(self, audio: np.ndarray) -> tuple[str, str]:
@@ -79,7 +86,7 @@ class Recognizer:
             words = ", ".join(get_pref("vocabulary") or [])
             segments, _ = self._model.transcribe(audio, language="en", vad_filter=True, beam_size=3, condition_on_previous_text=False,
                                                  initial_prompt=f"{PROMPT} {words}".strip())
-            text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
+            text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6 and s.avg_logprob > UNSURE)
         return text.strip(), "en"
 
 
@@ -295,7 +302,7 @@ class Speaker:
 
 
 # Names that are often misheard. Names only: given a whole command, the recogniser can repeat it when nobody spoke.
-PROMPT = "Hey Cyber Cat. Wake up bro. Amma, YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code, Vercel, Render, Notion, Supabase."
+PROMPT = "Hey Cyber Cat. Wake up bro. YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code, Vercel, Render, Notion, Supabase."
 NO_SOUND = ("no sound is reaching me. Open System Settings > Privacy & Security > Microphone, turn on CY3ER CAT, then "
             "quit and reopen the app")
 
@@ -337,6 +344,11 @@ class Segmenter:
         self.blocks, self.loud = [], 0
         return audio if len(audio) > RATE * 0.5 else None
 
+
+    def finish(self) -> np.ndarray:
+        audio = np.concatenate(self.blocks)
+        self.blocks, self.before, self.quiet, self.loud = [], [], 0, 0
+        return audio
 
     def begin(self, blocks: list[np.ndarray]) -> None:
         """Start an utterance that was noticed in another way."""
@@ -427,6 +439,8 @@ class VoiceEngine:
 
     async def _listen(self) -> None:
         import sounddevice as sd
+
+        from app.core import instant  # imported late: it reaches most of the app
         loop, blocks = asyncio.get_running_loop(), asyncio.Queue(maxsize=400)
 
         def push(data):
@@ -438,6 +452,7 @@ class VoiceEngine:
 
         segmenter, stream, last_level, silent = Segmenter(), None, 0.0, 0
         echo, recent, holding = Echo(), deque(maxlen=14), False
+        guess: asyncio.Task | None = None  # what was said so far, worked out during a pause
         try:
             while True:
                 if self.muted:
@@ -474,9 +489,18 @@ class VoiceEngine:
                     recent.clear()
                     continue
                 audio = segmenter.feed(block)
-                if audio is None and not (holding and not segmenter.blocks):
+                if audio is None and segmenter.blocks:
+                    if segmenter.quiet == 0:
+                        guess = None  # still talking
+                    elif segmenter.quiet == 10 and len(segmenter.blocks) > 18:
+                        guess = asyncio.create_task(asyncio.to_thread(self.recognizer.transcribe, np.concatenate(segmenter.blocks)))
+                    if not (guess and guess.done() and not holding and self.mode == "conversation" and instant.ready(guess.result()[0])):
+                        continue
+                    audio = segmenter.finish()
+                elif audio is None and not holding:
                     continue
-                text, language = await asyncio.to_thread(self.recognizer.transcribe, audio) if audio is not None else ("", "en")
+                text, language = await (guess or asyncio.to_thread(self.recognizer.transcribe, audio)) if audio is not None else ("", "en")
+                guess = None
                 stray = len(text.split()) < 2 and not STOP_WORDS.match(text)  # over our own voice, single words are mostly imagined
                 if holding and (stray or self.speaker.said(text) or _ALONG.match(text)):
                     text = ""

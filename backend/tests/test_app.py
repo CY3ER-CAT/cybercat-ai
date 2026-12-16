@@ -1373,7 +1373,7 @@ def test_settings_pages_open_without_a_model(text, found):
 
 # --- looking at the screen ---
 @pytest.mark.parametrize("text,yes", [("what is on my screen", True), ("look at my screen and tell me the answer", True), ("can you see my screen", True), ("what am I looking at", True),
-    ("explain the error on my screen", True), ("open YouTube on my screen", False), ("build a login screen", False), ("see you tomorrow", False)])
+    ("explain the error on my screen", True), ("look", True), ("okay, look again.", True), ("look up cats", False), ("open YouTube on my screen", False), ("build a login screen", False), ("see you tomorrow", False)])
 def test_screen_requests(text, yes):
     from app.computer import look
     assert look.wanted(text) is yes
@@ -1396,3 +1396,25 @@ async def test_the_screen_is_looked_at_only_when_asked(ai, monkeypatch):
         raise PermissionError("macOS must allow me")
     monkeypatch.setattr(look, "take", refused)
     assert "can't see your screen yet" in await orchestrator.chat(conversation(), "what is on my screen")
+
+
+# --- quick commands ---
+@pytest.mark.parametrize("text,page", [("create a new page", ("", "")), ("Open Notion and create a new page.", ("", "")), ("create a new page in notion called Exam plan", ("Exam plan", "")),
+    ("I told to create a new page called Ideas and write buy milk", ("Ideas", "buy milk")), ("open notion", None), ("create a login page for my website", None), ("make a page about cats in html", None)])
+def test_new_notion_page_phrases(text, page):
+    from app.connections.notion import parse
+    got = parse(text)
+    assert (tuple(got.values()) if got else None) == page
+
+
+def test_only_complete_harmless_commands_start_during_a_pause(monkeypatch):
+    from app.computer import apps
+    from app.core.instant import ready
+    monkeypatch.setattr(apps, "installed", lambda: {"notion": "Notion", "whatsapp": "WhatsApp"})
+    assert all(map(ready, ["Open Notion.", "I told two open notions.", "create a new page", "set volume to 40", "open YouTube"]))
+    assert not any(map(ready, ["open WhatsApp and", "send hi to Ravi on WhatsApp", "what is the capital of France", "create a new page called", ""]))
+
+
+def test_the_chat_can_be_named_after_a_pause():
+    from app.connections.whatsapp import parse
+    assert parse("And open the chat Ravi and type hi.") == {"chat": "Ravi", "text": "hi", "send": False}

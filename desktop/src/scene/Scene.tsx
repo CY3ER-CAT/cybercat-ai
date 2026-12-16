@@ -223,12 +223,12 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
 
   useEffect(() => {
     if (!animate) return void invalidate()
-    // Half rate while the local model is using the GPU, and nothing at all when hidden.
+    // About 30 pictures a second, fewer while an answer is being worked out, and nothing at all when hidden.
     let frame = 0
     let last = 0
     const loop = (now: number) => {
       const busy = useStore.getState().busy
-      if (now - last >= (busy ? 32 : 15)) { last = now; invalidate() }
+      if (now - last >= (busy ? 45 : 30)) { last = now; invalidate() }
       frame = requestAnimationFrame(loop)
     }
     frame = requestAnimationFrame(loop)
