@@ -1369,3 +1369,30 @@ async def test_whatsapp_chooses_the_right_chat_and_asks_before_sending(ai, monke
 def test_settings_pages_open_without_a_model(text, found):
     from app.computer.settings import parse
     assert parse(text) == found
+
+
+# --- looking at the screen ---
+@pytest.mark.parametrize("text,yes", [("what is on my screen", True), ("look at my screen and tell me the answer", True), ("can you see my screen", True), ("what am I looking at", True),
+    ("explain the error on my screen", True), ("open YouTube on my screen", False), ("build a login screen", False), ("see you tomorrow", False)])
+def test_screen_requests(text, yes):
+    from app.computer import look
+    assert look.wanted(text) is yes
+
+
+async def test_the_screen_is_looked_at_only_when_asked(ai, monkeypatch):
+    from app.computer import look
+    set_pref("brain", "local")
+    monkeypatch.setattr(gateway, "stopped", False)
+    taken = []
+    monkeypatch.setattr(look, "take", lambda: taken.append(1) or ("UE5H", "Safari"))
+    fake = ai([("text", "You are reading about cats.")], [("text", "Hello")])
+    assert "cats" in await orchestrator.chat(conversation(), "what is on my screen")
+    last = fake.seen[0][1][-1]
+    assert last["images"] == ["UE5H"] and "Safari" in last["content"]
+    await orchestrator.chat(conversation(), "hello there")
+    assert taken == [1]
+
+    def refused():
+        raise PermissionError("macOS must allow me")
+    monkeypatch.setattr(look, "take", refused)
+    assert "can't see your screen yet" in await orchestrator.chat(conversation(), "what is on my screen")

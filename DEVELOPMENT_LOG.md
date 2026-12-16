@@ -131,3 +131,7 @@ Choices:
 ## 2026-12-16: WhatsApp by chat name
 - connections/whatsapp.py finds a chat by name in the Mac app, checks the opened name, writes the message, and sends it after approval.
   Plain requests need no model. It needs Accessibility, which macOS forgets after each rebuild because the app has no Apple certificate.
+
+## 2026-12-16: Screen, Settings pages, stable signature
+- "What is on my screen" takes one picture and gives it to the AI (computer/look.py). Settings pages open by link (computer/settings.py).
+- scripts/sign-mac.sh signs with a certificate kept in ~/.cy3er-signing, so macOS permissions survive updates on this computer.

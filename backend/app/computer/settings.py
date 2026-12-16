@@ -28,9 +28,9 @@ ALSO = {"wifi": "wi-fi", "wi fi": "wi-fi", "internet": "wi-fi", "display": "disp
         "password": "users", "accessibility": "accessibility access", "accessibility permission": "accessibility access", "microphone": "microphone access",
         "screen recording": "screen recording access", "automation": "automation access", "privacy and security": "privacy", "security": "privacy"}
 _NAMES = re.compile(r"\b(" + "|".join(sorted(map(re.escape, [*PAGES, *ALSO]), key=len, reverse=True)) + r")\b")
-_FILLER = set(["open", "up", "launch", "go", "to", "the", "a", "my", "in", "on", "of", "and", "then", "now", "please", "chief", "bro", "hey", "ok", "okay", "so", "just", "can", "could", "you", "show", "me", "find", "search", "for", "type", "select", "click", "it", "page", "pane", "section", "option", "settings", "setting", "system", "preferences", "mac", "macbook", "computer", "app", "what's", "whats", "up", "into", "from", "that", "this"])
+_FILLER = {"open", "up", "launch", "go", "to", "the", "a", "my", "in", "on", "of", "and", "then", "now", "please", "chief", "bro", "hey", "ok", "okay", "so", "just", "can", "could", "you", "show", "me", "find", "search", "for", "type", "select", "click", "it", "page", "pane", "section", "option", "settings", "setting", "system", "preferences", "mac", "macbook", "computer", "app", "what's", "whats", "into", "from", "that", "this"}
 _ASKS_SPACE = re.compile(r"\b(how (?:much|many)|available|free|left|remaining|tell me)\b")
-_SPACE_WORDS = set(["tell", "how", "much", "many", "available", "free", "space", "is", "are", "there", "left", "remaining", "do", "i", "have", "gb", "gigabytes", "storage"])
+_SPACE_WORDS = {"tell", "how", "much", "many", "available", "free", "space", "is", "are", "there", "left", "remaining", "do", "i", "have", "gb", "gigabytes", "storage"}
 
 
 class PageArgs(BaseModel):

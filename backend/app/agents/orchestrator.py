@@ -6,7 +6,7 @@ from sqlalchemy import func, select, update
 
 from app.agents import planner
 from app.agents.specs import AGENTS, Agent, choose
-from app.computer import apps, everyday, settings, sites
+from app.computer import apps, everyday, look, settings, sites
 from app.connections import hub, whatsapp
 from app.connections.catalog import CATALOG
 from app.core import faces, modes
@@ -253,13 +253,24 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
                 on_text(reply)
             bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="companion"))
             return reply
+        seen = ""
+        if not images and ctx.origin == "local" and look.wanted(text) and not gateway.stopped:
+            try:
+                picture, seen = await asyncio.to_thread(look.take)
+                images = [picture]
+            except Exception as exc:
+                reply = f"I can't see your screen yet, Chief. {exc}."
+                if on_text:
+                    on_text(reply)
+                bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="companion"))
+                return reply
         if not images and (reply := await brain.switch_directly(text) or await whatsapp.open_directly(text, ctx) or await settings.open_directly(text, ctx) or await brain.download_directly(text, _announce if ctx.origin == "local" else None) or await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)
                            or await hub.connect_directly(text, ctx) or await everyday.answer_directly(text, ctx)):
             if on_text:
                 on_text(reply)
             bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="sysadmin"))
             return reply
-        agent = AGENTS[agent_id] if agent_id else choose(text)
+        agent = AGENTS[agent_id] if agent_id else AGENTS["companion"] if seen else choose(text)
         role = router.classify(text, voice, bool(images))
         if role != "private":
             learn.hear(text)
@@ -268,6 +279,8 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
         messages = _history(conversation_id)
         if images:
             messages[-1]["images"] = images
+            if seen:
+                messages[-1]["content"] += "\n\n" + look.NOTE.format(app=seen)
 
         tags = faces.Stream()
 
