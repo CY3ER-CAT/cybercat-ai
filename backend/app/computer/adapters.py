@@ -54,9 +54,10 @@ class MacAutomationAdapter(DesktopAdapter):
                 if w.get("kCGWindowLayer") == 0]
 
     def front_app(self) -> str:
-        from AppKit import NSWorkspace
-        app = NSWorkspace.sharedWorkspace().frontmostApplication()
-        return str(app.localizedName()) if app else ""
+        # Not NSWorkspace: it keeps its first answer in a program without a Cocoa event loop, such as this one.
+        import Quartz as Q
+        windows = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, Q.kCGNullWindowID)
+        return next((str(w.get("kCGWindowOwnerName", "")) for w in windows if w.get("kCGWindowLayer") == 0 and w.get("kCGWindowAlpha", 1) > 0.1), "")
 
     def ui_tree(self, limit: int = 200) -> list[dict]:
         """Labelled controls of the front window, read through the accessibility API."""

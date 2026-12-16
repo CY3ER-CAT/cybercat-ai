@@ -142,3 +142,6 @@ Choices:
 - "Create a new page" uses the Notion app shortcut (connections/notion.py). The 3D scene draws 30 times a second.
 
 - macOS tells a running program nothing when Accessibility is switched on, so with_access (computer/adapters.py) does the work in a new process then.
+
+- WhatsApp: "me" is the chat marked (You) and needs no approval; an open chat is used as it is. The front app is read from the window list,
+  because NSWorkspace goes stale in a program without an event loop.

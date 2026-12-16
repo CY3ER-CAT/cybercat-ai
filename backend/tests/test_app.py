@@ -1336,7 +1336,7 @@ async def test_words_spoken_during_an_answer_do_not_cut_it_off(ai, monkeypatch):
 @pytest.mark.parametrize("text,found", [
     ("Open WhatsApp and open the chat. Let's meet and type hi.", ("Let's meet", "hi", False)), ("open whatsapp and go to the chat with Ravi", ("Ravi", "", False)),
     ("send good night to Amma on WhatsApp", ("Amma", "good night", True)), ("message Ravi on WhatsApp that I will be late", ("Ravi", "I will be late", True)),
-    ("open Ravi's chat in whatsapp", ("Ravi", "", False)), ("open WhatsApp", None), ("build a whatsapp clone", None)])
+    ("open Ravi's chat in whatsapp", ("Ravi", "", False)), ("Open WhatsApp and send high note to me.", ("me", "hi", True)), ("open WhatsApp and send see you soon to Ravi", ("Ravi", "see you soon", True)), ("open WhatsApp", None), ("build a whatsapp clone", None)])
 def test_whatsapp_requests_need_no_model(text, found):
     from app.connections.whatsapp import parse
     got = parse(text)
@@ -1348,6 +1348,8 @@ async def test_whatsapp_chooses_the_right_chat_and_asks_before_sending(ai, monke
     from app.security.gateway import Context, Denied
     rows = [("Ravi Kumar, see you, 10:30", 1), ("Ravi, ok, Yesterday", 2), ("Lets Meat, photo", 3)]
     assert [whatsapp.choose(n, rows)[0] for n in ("ravi", "Ravi kumar", "Let's meet", "Priya")] == [2, 1, 3, None]
+    own = ("Naveen (You), hi, 10:30", 4)
+    assert whatsapp.choose("me", [*rows, own])[0] == 4 and whatsapp.choose("myself", rows)[0] is None
     monkeypatch.setattr(whatsapp, "IS_MAC", True)
     monkeypatch.setattr(gateway, "stopped", False)
     worked = []

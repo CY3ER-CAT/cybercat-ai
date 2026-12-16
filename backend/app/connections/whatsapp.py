@@ -25,6 +25,12 @@ class WhatsAppArgs(BaseModel):
     text: str = Field("", max_length=3000, description="Message to write. Empty only opens the chat")
     send: bool = Field(False, description="True if Chief asked to send it, not only to type it")
 
+MYSELF = {"me", "myself", "my self", "you", "my own chat", "my chat", "my number", "self"}  # WhatsApp marks this chat with (You)
+
+
+def is_me(name: str) -> bool:
+    return plain(name) in MYSELF
+
 
 def plain(name: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", "", name.lower()).split())
@@ -77,7 +83,9 @@ class Window:
         self.api.AXUIElementPerformAction(element, "AXPress")
 
     def type(self, text: str) -> None:
-        if "WhatsApp" not in adapter.front_app():  # never type into another app
+        if "WhatsApp" not in adapter.front_app():
+            subprocess.run(["/usr/bin/open", "-b", APP], capture_output=True, timeout=20)
+        if not self.wait(lambda: "WhatsApp" in adapter.front_app(), 2):  # never type into another app
             raise ValueError("WhatsApp lost the focus, so I stopped typing")
         adapter.type_text(text)
 
@@ -93,7 +101,16 @@ class Window:
     def open(self, name: str) -> str:
         """Open the chat and return its real name, or raise with the closest names."""
         self.clear_search()
+        header = self.find(HEADER)  # an open chat is not listed as a button
+        if header is not None and choose(name, [(self.label(header), header), *self.rows()])[0] is header:
+            return title(self.label(header))
         row, seen = choose(name, self.rows())
+        if row is None and is_me(name):  # not among the recent chats: the new chat list has it at the top
+            self.press(self.find("NavigationBar_NewChatButton"))
+            row = self.wait(lambda: choose(name, self.rows())[0], 2.5)
+            if row is None:
+                adapter.hotkey(["escape"])
+                raise ValueError("I could not find your own chat. Send yourself one message in WhatsApp, then I can find it")
         if row is None:
             self.press(self.find(SEARCH))
             time.sleep(0.2)
@@ -124,7 +141,10 @@ class Window:
         box = self.find(COMPOSER)
         if box is None:
             raise ValueError("You cannot write in this chat")
-        if str(self.get(box, "AXValue") or "").strip():
+        draft = str(self.get(box, "AXValue") or "").strip()
+        if draft and plain(draft) == plain(text):
+            return  # already written, by an earlier try
+        if draft:
             raise ValueError("That chat already has an unsent draft, so I left it alone")
         self.press(box)
         self.api.AXUIElementSetAttributeValue(box, "AXFocused", True)
@@ -148,6 +168,8 @@ def title(label: str) -> str:
 
 
 def matches(name: str, label: str) -> bool:
+    if is_me(name):
+        return "(you)" in label.lower()
     wanted, real = plain(name), plain(title(label))
     return bool(wanted) and (real == wanted or real.startswith(wanted + " ") or difflib.SequenceMatcher(None, wanted, real).ratio() >= 0.8)
 
@@ -155,6 +177,8 @@ def matches(name: str, label: str) -> bool:
 def choose(name: str, rows: list[tuple[str, object]]) -> tuple[object | None, list[str]]:
     """The row for a name: exact first, then one that begins with it, then a near spelling from mishearing."""
     names = [title(label) for label, _ in rows]
+    if is_me(name):
+        return next((e for label, e in rows if matches(name, label)), None), names
     wanted = plain(name)
     for test in (lambda n: n == wanted, lambda n: n.startswith(wanted + " "), lambda n: difflib.SequenceMatcher(None, wanted, n).ratio() >= 0.8):
         if found := [e for n, (_, e) in zip(names, rows, strict=True) if n and test(plain(n))]:
@@ -170,7 +194,7 @@ def _work(args: WhatsAppArgs) -> str:
     window.write(args.text)
     if not args.send:
         return f'Wrote "{args.text}" in the chat {real}. It is not sent: Chief presses Send'
-    if plain(real) != plain(args.chat):
+    if not is_me(args.chat) and plain(real) != plain(args.chat):
         return f'Wrote "{args.text}" in the chat {real}, but did not send it, because that name is not exactly {args.chat}. Chief should check and press Send'
     window.send()
     return f'Sent "{args.text}" to {real}'
@@ -181,7 +205,7 @@ def _assess(args: WhatsAppArgs, _ctx) -> Assessment:
         raise PermissionError("This works only with the WhatsApp Mac app")
     if contains_secret(args.text):
         raise PermissionError("The message appears to contain a password or key")
-    if args.send and args.text:
+    if args.send and args.text and not is_me(args.chat):  # a note to himself can do no harm
         return Assessment(4, f"Send a WhatsApp message to {args.chat}", "whatsapp", preview=args.text, always_ask=True, expected="The message is sent from your WhatsApp")
     return Assessment(2, f"Open the WhatsApp chat {args.chat}", "whatsapp")
 
@@ -196,6 +220,7 @@ _PATTERNS = [re.compile(_START + p + r"\W*$", re.IGNORECASE) for p in (
     (rf"(?:open|launch|go to)\s+{_W}\W+(?:(?:and|then)\W+)*(?:open|go to|find|search(?: for)?|select)\W+(?:the\W+|my\W+)?(?:chat|group|contact)?\W*(?:(?:of|with|named|called|for)\W+)?"
     r"(?P<chat>.+?)(?:\W+(?:and|then)\W+(?:and\W+|then\W+)*(?P<verb>type|write|say|send)\W+(?:a message\W+)?(?P<text>.+?))?"),
     rf"(?P<verb>send|type|write)\s+(?P<text>.+?)\s+(?:to|in)\s+(?P<chat>.+?)\s+(?:on|in|through)\s+{_W}",
+    rf"(?:open|launch|go to)\s+{_W}\W+(?:(?:and|then)\W+)*(?P<verb>send|type|write)\s+(?P<text>.+?)\s+(?:to|in)\s+(?P<chat>.+?)",
     rf"(?P<verb>message|text|tell)\s+(?P<chat>.+?)\s+(?:on|in|through)\s+{_W}\W+(?:that\s+|saying\s+)?(?P<text>.+?)",
     rf"open\s+(?:the\s+)?(?P<chat>.+?)(?:'s)?\s+chat\s+(?:on|in)\s+{_W}")]
 
@@ -207,7 +232,8 @@ def parse(text: str) -> dict | None:
             found = match.groupdict()
             chat = found["chat"].strip(" .,\"'")
             if plain(chat) and plain(chat) not in {"it", "him", "her", "them", "chat"}:
-                return {"chat": chat, "text": (found.get("text") or "").strip(), "send": (found.get("verb") or "").lower() in {"send", "message", "text", "tell"}}
+                return {"chat": chat, "text": re.sub(r"^high(?: note)?$", "hi", (found.get("text") or "").strip(), flags=re.IGNORECASE),  # how "hi" is often heard
+                         "send": (found.get("verb") or "").lower() in {"send", "message", "text", "tell"}}
     return None
 
 
