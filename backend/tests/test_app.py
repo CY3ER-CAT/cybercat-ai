@@ -427,7 +427,7 @@ async def test_interrupting_drops_prepared_speech(monkeypatch):
         await asyncio.sleep(0.01)
         return text
 
-    async def play(path):
+    async def play(path, _text=""):
         played.append(path)
         await asyncio.sleep(0.2)
     monkeypatch.setattr(speaker, "synthesize", synthesize)
@@ -1056,3 +1056,69 @@ def test_connect_phrases(text, app):
     ("build a website for my shop", "software"), ("render the video again", "companion"), ("set up github actions", "devops")])
 def test_service_requests_reach_the_apps_agent(text, agent):
     assert choose(text).id == agent
+
+
+# --- talking again before the answer ---
+async def test_speaking_again_replaces_the_question_without_complaints(ai, monkeypatch):
+    voice, spoken = main.engine, []
+    monkeypatch.setattr(voice.speaker, "say", spoken.append)
+    monkeypatch.setattr(voice, "mode", "conversation")
+    monkeypatch.setattr(voice, "conversation_id", None)
+    monkeypatch.setattr(voice, "_reply", None)
+    started = []
+
+    async def slow(_choices, messages, _tools, *_):
+        started.append(messages[-1]["content"])
+        yield "model", router.Choice("ollama", "local", True)
+        await asyncio.sleep(0.05 if len(started) == 3 else 30)
+        yield "text", "It is nine, Chief."
+    monkeypatch.setattr(router, "stream", slow)
+    for question in ("what is the time", "tell me the time", "time please"):
+        voice.heard(question, "en")
+        await asyncio.sleep(0.1)
+    await asyncio.wait_for(voice._reply, 5)
+    assert started[-1].endswith("time please") and len(started) == 3
+    assert [s for s in spoken if s] == ["It is nine, Chief."]  # and never "I'm still working"
+
+
+async def test_a_long_job_survives_talking_and_the_question_is_answered_after(ai, monkeypatch):
+    voice, spoken, order = main.engine, [], []
+    monkeypatch.setattr(voice.speaker, "say", spoken.append)
+    monkeypatch.setattr(voice, "mode", "conversation")
+    monkeypatch.setattr(voice, "conversation_id", conversation())
+    monkeypatch.setattr(voice, "_reply", None)
+
+    async def chat(_conversation, text, **_options):
+        await asyncio.sleep(0.2)
+        order.append(text)
+        return "ok"
+    monkeypatch.setattr(orchestrator, "chat", chat)
+    monkeypatch.setattr(orchestrator, "planned", {voice.conversation_id})
+    voice.heard("build my website and then check it", "en")
+    await asyncio.sleep(0.05)
+    voice.heard("what time is it", "en")
+    voice.heard("what is the date", "en")
+    await asyncio.wait_for(voice._reply, 5)
+    assert order == ["build my website and then check it", "what is the date"]
+    assert sum("One moment" in s for s in spoken) == 1
+
+
+@pytest.mark.parametrize("name,hint,level", [("get_git_deployment_context", None, 2), ("list_deployments", None, 2), ("deploy_to_vercel", None, 4), ("getRuntimeLogs", None, 2),
+    ("create_project", True, 4), ("delete_env", None, 5), ("execute_sql", None, 4), ("buy_domain", None, 5), ("search_paid_invoices", True, 2), ("mystery", None, 4)])
+def test_service_tools_get_the_right_level(name, hint, level):
+    from app.connections.hub import level_of
+    assert level_of({"name": name, "annotations": {} if hint is None else {"readOnlyHint": hint}}) == level
+
+
+async def test_a_misheard_service_name_still_opens_its_page(service, monkeypatch):
+    from app.security.gateway import Context
+    _fake, _keys, hub = service
+    asked = []
+
+    async def connect(found, speak=False):
+        asked.append(found.id)
+        return "ok"
+    monkeypatch.setattr(hub.hub, "connect", connect)
+    for text in ("connect to my varcel account", "connect to notions", "connect to the projector"):
+        await hub.connect_directly(text, Context())
+    assert asked == ["vercel", "notion"]

@@ -164,7 +164,7 @@ class Speaker:
             with tempfile.TemporaryDirectory(prefix="cy3er-tts-") as folder:
                 count, upcoming = 0, None
                 while upcoming or not self.queue.empty():
-                    turn, current = upcoming or self._prepare(folder, count)
+                    turn, text, current = upcoming or self._prepare(folder, count)
                     upcoming, count = None, count + 1
                     path = await current
                     if turn != self.turn:
@@ -172,17 +172,18 @@ class Speaker:
                     # Prepare the next sentence while this one plays, so there is no gap.
                     if not self.queue.empty():
                         upcoming = self._prepare(folder, count)
-                    await self._play(path)
+                    await self._play(path, text)
         except (OSError, RuntimeError, httpx.HTTPError) as exc:
             bus.publish("voice", state="error", detail=f"Speech failed: {type(exc).__name__}")
         finally:
             self.speaking = False
             bus.publish("voice", state="idle")
 
-    def _prepare(self, folder: str, number: int) -> tuple[int, asyncio.Task]:
+    def _prepare(self, folder: str, number: int) -> tuple[int, str, asyncio.Task]:
         target = Path(folder, str(number))
         target.mkdir()
-        return self.turn, asyncio.create_task(self.synthesize(self.queue.get_nowait(), target))
+        text = self.queue.get_nowait()
+        return self.turn, text, asyncio.create_task(self.synthesize(text, target))
 
     async def synthesize(self, text: str, folder: Path) -> Path:
         tamil = bool(TAMIL.search(text))
@@ -226,14 +227,14 @@ class Speaker:
             raise RuntimeError(error.decode(errors="replace")[:200] or "Speech synthesis failed")
         return path
 
-    async def _play(self, path: Path) -> None:
+    async def _play(self, path: Path, text: str = "") -> None:
         if IS_MAC:
             argv = ["/usr/bin/afplay", "-v", str(get_pref("voice_volume", 1.0)), str(path)]
         else:
             argv = [sys.executable, "-c", "import sys,winsound;winsound.PlaySound(sys.argv[1],winsound.SND_FILENAME)", str(path)]
         shapes = await asyncio.to_thread(mouth_shapes, path)
         self.process = await asyncio.create_subprocess_exec(*argv)
-        bus.publish("lips", step=LIP_STEP, shapes=shapes)  # sent whole, so the screen can play it smoothly in time
+        bus.publish("lips", step=LIP_STEP, shapes=shapes, text=text[:400])  # sent whole, so mouth and expression stay in time
         try:
             await self.process.wait()
         finally:
@@ -249,7 +250,7 @@ class Speaker:
 
 
 # Names that are often misheard. Names only: given a whole command, the recogniser can repeat it when nobody spoke.
-PROMPT = "Hey Cyber Cat. Wake up bro. YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code."
+PROMPT = "Hey Cyber Cat. Wake up bro. YouTube, Brave, Chrome, Google, Gmail, WhatsApp, Instagram, GitHub, VS Code, Vercel, Render, Notion, Supabase."
 NO_SOUND = ("no sound is reaching me. Open System Settings > Privacy & Security > Microphone, turn on CY3ER CAT, then "
             "quit and reopen the app")
 
@@ -305,6 +306,8 @@ class VoiceEngine:
         self._reply: asyncio.Task | None = None
         self._open_until = 0.0
         self._jobs: set[asyncio.Task] = set()
+        self._next: str | None = None  # said during a long job, answered after it
+        self._asked = 0.0
         self._stops = 0  # goes up on every stop, so a microphone still starting knows it is no longer wanted
 
     def status(self) -> dict:
@@ -344,6 +347,7 @@ class VoiceEngine:
 
     def interrupt(self) -> None:
         self.speaker.stop()
+        self._next = None
         if self._reply and not self._reply.done():
             self._reply.cancel()
 
@@ -410,9 +414,16 @@ class VoiceEngine:
         if not addressed:
             return  # not for us: discard without logging or showing it
         command = text if command is None else command
-        self.interrupt()
         if STOP_WORDS.match(command):
+            self.interrupt()
             return
+        if command and not GO_SLEEP.match(command) and self._long_job():
+            first, self._next = self._next is None, command
+            bus.publish("heard", text=command, language=language)
+            if first:
+                self.speaker.say("One moment, Chief. I'll answer that as soon as I finish this.")
+            return
+        self.interrupt()
         if GO_SLEEP.match(command):
             self._later(power().sleep(listen=True))
             return
@@ -422,15 +433,32 @@ class VoiceEngine:
                              else "Yes, Chief. I'm here. What do you need?")
             return
         bus.publish("heard", text=command, language=language)
-        self._reply = asyncio.create_task(self._respond(command))
+        self._asked = time.monotonic()
+        self._reply = asyncio.create_task(self._respond(command, self._reply))
+
+    def _long_job(self) -> bool:
+        """Speaking again replaces a question still being answered, but must not throw away real work."""
+        from app.agents import orchestrator
+        from app.security.gateway import gateway
+        if self._reply is None or self._reply.done():
+            return False
+        return gateway.waiting or self.conversation_id in orchestrator.planned or time.monotonic() - self._asked > 25
 
     def _later(self, job) -> None:
         task = asyncio.create_task(job)
         self._jobs.add(task)
         task.add_done_callback(self._jobs.discard)
 
-    async def _respond(self, text: str) -> None:
-        from app.agents.orchestrator import chat
+    async def _respond(self, text: str, before: asyncio.Task | None = None) -> None:
+        if before and not before.done():
+            await asyncio.wait({before})  # it was cancelled, and needs a moment to finish
+        await self._answer(text)
+        while self._next:
+            text, self._next = self._next, None
+            await self._answer(text)
+
+    async def _answer(self, text: str) -> None:
+        from app.agents.orchestrator import active, chat
         from app.database.models import Conversation
         from app.database.session import db
         if not self.conversation_id:
@@ -448,6 +476,8 @@ class VoiceEngine:
                 buffer = buffer[match.end():]
 
         bus.publish("voice", state="thinking")
+        if running := active.get(self.conversation_id):  # a typed message in the same chat comes first
+            await asyncio.wait({running})
         try:
             reply = await chat(self.conversation_id, text, voice=True, on_text=speak)
             self.speaker.say(buffer or ("" if SENTENCE.match(reply) else reply))

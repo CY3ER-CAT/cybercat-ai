@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api } from './api'
+import { feel, moodAskedFor, moodOfChief, moodOfSpeech } from './mood'
 
 export type Message = { id: string; conversation_id: string; role: 'user' | 'assistant'; content: string; meta: Record<string, any> }
 export type Approval = {
@@ -12,7 +13,7 @@ type Activity = { tool: string; action: string; status: string }
 
 type State = {
   online: boolean; stopped: boolean; page: string; compact: boolean
-  conversation: string | null; messages: Message[]; stream: string; busy: boolean
+  conversation: string | null; messages: Message[]; stream: string; busy: boolean; pondering: boolean
   plan: PlanStep[]; planning: boolean
   openTab: string | null; met: boolean; micStarting: boolean; claudeUsed: number | null
   activity: Activity | null; approvals: Approval[]; model: { name: string; local: boolean } | null
@@ -41,6 +42,13 @@ export function mouthNow(now = performance.now()): [number, number] {
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
 }
 
+/** The cat's face answers Chief at once, before any words do. */
+const react = (text: string) => {
+  const asked = moodAskedFor(text)
+  if (asked) feel(asked, 9, true)
+  else feel(moodOfChief(text), 4)
+}
+
 export const MODES = { normal: '#1d9bff', hacker: '#19ff6a', monster: '#b03bff' } as const
 export type Mode = keyof typeof MODES
 
@@ -48,7 +56,7 @@ let toastTimer = 0
 
 export const useStore = create<State>((set, get) => ({
   online: false, stopped: false, page: 'home', compact: false,
-  conversation: null, messages: [], stream: '', busy: false,
+  conversation: null, messages: [], stream: '', busy: false, pondering: false,
   plan: [], planning: false, openTab: null, met: false, micStarting: false, claudeUsed: null,
   activity: null, approvals: [], model: null,
   voice: { mode: 'off', muted: false, speaking: false, microphone_active: false },
@@ -74,6 +82,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   send: async (text, options = {}) => {
+    react(text)
     set({ busy: true, stream: '' })
     const ok = await get().attempt(async () => {
       const { conversation_id } = await api('chat', 'POST', { text, conversation_id: get().conversation, ...options })
@@ -116,14 +125,18 @@ export const useStore = create<State>((set, get) => ({
           break
         }
         if (state.messages.some((m) => m.id === message.id)) break
+        if (message.role === 'assistant') feel(moodOfSpeech(message.content.slice(0, 500)), 5) // a typed answer is not spoken
         set({ messages: [...state.messages, message], stream: message.role === 'assistant' ? '' : state.stream })
         break
       }
+      case 'heard':
+        react(event.text)
+        break
       case 'plan':
         set({ plan: event.steps, planning: !!event.making })
         break
       case 'idle':
-        set({ plan: [], planning: false })
+        set({ plan: [], planning: false, pondering: false })
         if (mine) set({ busy: false, stream: '', activity: null })
         break
       case 'connections':
@@ -151,11 +164,12 @@ export const useStore = create<State>((set, get) => ({
         set({ stopped: event.value })
         break
       case 'lips':
+        if (event.text) feel(moodOfSpeech(event.text), event.shapes.length * event.step + 2.5)
         Object.assign(sound, { lips: event.shapes, step: event.step, started: performance.now() })
         break
       case 'voice': {
         const { type: _type, state: phase, detail, ...rest } = event
-        set({ voice: { ...state.voice, ...rest, speaking: phase === 'speaking' } })
+        set({ voice: { ...state.voice, ...rest, speaking: phase === 'speaking' }, pondering: phase === 'thinking' || (state.pondering && !['speaking', 'idle', 'off', 'error'].includes(phase)) })
         if (phase === 'error') state.notify(detail, true)
         break
       }
@@ -182,7 +196,7 @@ export function coreState(s: State): CoreState {
   if (s.approvals.length) return 'approval'
   if (s.voice.speaking) return 'speaking'
   if (s.activity) return 'working'
-  if (s.busy) return 'thinking'
+  if (s.busy || s.pondering) return 'thinking'
   if (s.voice.microphone_active) return 'listening'
   return 'idle'
 }

@@ -2,6 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing'
 import { Component, type ReactNode, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { FACES, type Face, feltNow, type Mood } from '../mood'
 import { type CoreState, coreState, type Mode, MODES, mouthNow, useStore } from '../store'
 import { catHead } from './catGeometry'
 import * as glsl from './shaders'
@@ -30,10 +31,20 @@ const styled = (state: CoreState) => {
   return state === 'idle' ? { ...LOOK.idle, ...CHARACTER[mode], color: MODES[mode] } : LOOK[state]
 }
 
+/** What the cat does shows on its face; what it feels comes first. */
+const DOING: Record<CoreState, Mood> = { idle: 'neutral', listening: 'curious', thinking: 'thinking', speaking: 'neutral', working: 'focused', approval: 'worried', error: 'neutral', offline: 'neutral' }
+const CALM: Partial<Record<CoreState, Partial<Face>>> = { listening: { tilt: 0.07, lift: 0.35, wide: 0.12, pupil: 0.42, ears: -0.45 } } // always on, so only a hint of curiosity
+function faceNow(): Face {
+  const state = coreState(useStore.getState())
+  if (state === 'error' || state === 'offline') return { ...FACES.neutral, smile: 0.3, ears: LOOK[state].ears }
+  const felt = feltNow()
+  return felt ? FACES[felt] : { ...FACES[DOING[state]], ...CALM[state] }
+}
+
 const pointer = { x: 0, y: 0 }
 const damp = THREE.MathUtils.damp
 
-type Uniforms = Record<'uTime' | 'uFlow' | 'uWide' | 'uMouth' | 'uEars' | 'uEnergy' | 'uPower' | 'uOpen' | 'uPupil', { value: number }> & { uColor: { value: THREE.Color }; uLook: { value: THREE.Vector2 } }
+type Uniforms = Record<'uTime' | 'uFlow' | 'uWide' | 'uMouth' | 'uEars' | 'uEnergy' | 'uPower' | 'uOpen' | 'uPupil' | 'uSmile' | 'uBrow' | 'uLift' | 'uSquint' | 'uStare' | 'uBlush', { value: number }> & { uColor: { value: THREE.Color }; uLook: { value: THREE.Vector2 } }
 
 const glow = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } as const
 
@@ -68,17 +79,23 @@ function Cat({ u, animate }: { u: Uniforms; animate: boolean }) {
   const sparks = useShader(glsl.dots, u, glow)
   const iris = useShader(glsl.eye, u, { transparent: true, depthWrite: false, side: THREE.DoubleSide })
   const nose = useShader(glsl.nose, u)
+  const brow = useShader(glsl.brow, u, { ...glow, side: THREE.DoubleSide })
+  const [eyes, brows] = useMemo(() => [[0.56, 0.56], [0.6, 0.26]].map(([w, h]) => [-1, 1].map((side) => {
+    const plane = new THREE.PlaneGeometry(w, h, 12, 1)
+    return plane.setAttribute('aSide', new THREE.Float32BufferAttribute(new Array(plane.getAttribute('position').count).fill(side), 1))
+  })), [])
+  useEffect(() => () => [...eyes, ...brows].forEach((g) => g.dispose()), [eyes, brows])
 
   useFrame((_, delta) => {
     const g = group.current!
     const t = u.uTime.value
     const asleep = useStore.getState().stopped
-    const thinking = animate && coreState(useStore.getState()) === 'thinking'
+    const pose = faceNow()
     if (!animate) return void whisker.current?.color.copy(u.uColor.value)
     const look = asleep ? 0 : 1 // a sleeping cat ignores the mouse and lets its head hang
     g.rotation.y = damp(g.rotation.y, pointer.x * 0.5 * look + Math.sin(t * 0.35) * 0.07, 4, delta)
-    g.rotation.x = damp(g.rotation.x, (asleep ? 0.2 : -pointer.y * 0.22) + (thinking ? -0.12 : 0), 4, delta)
-    g.rotation.z = damp(g.rotation.z, thinking ? 0.12 : Math.sin(t * 0.5) * 0.025, 3, delta)
+    g.rotation.x = damp(g.rotation.x, (asleep ? 0.2 : -pointer.y * 0.22 + pose.nod), 4, delta)
+    g.rotation.z = damp(g.rotation.z, (asleep ? 0 : pose.tilt) + Math.sin(t * 0.5) * 0.025, 3, delta)
     g.position.y = Math.sin(t * 0.9) * 0.05
     whisker.current?.color.copy(u.uColor.value)
   })
@@ -88,10 +105,11 @@ function Cat({ u, animate }: { u: Uniforms; animate: boolean }) {
       <mesh geometry={solid} material={skin} />
       {MOUTH.map((part, i) => <MouthPart key={i} part={part} u={u} />)}
       <points geometry={cloud} material={sparks} />
-      {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 0.385, 0.1, 0.83]} rotation={[-0.06, side * 0.36, side * 0.2]} material={iris}>
-          <planeGeometry args={[0.56, 0.56]} />
-        </mesh>
+      {[-1, 1].map((side, i) => (
+        <group key={side}>
+          <mesh position={[side * 0.385, 0.1, 0.83]} rotation={[-0.06, side * 0.36, side * 0.2]} geometry={eyes[i]} material={iris} />
+          <mesh position={[side * 0.385, 0.43, 0.8]} rotation={[-0.3, side * 0.36, side * 0.1]} geometry={brows[i]} material={brow} />
+        </group>
       ))}
       <mesh position={[0, -0.16, 1.07]} rotation={[Math.PI * 0.9, 0, 0]} scale={[1.25, 0.8, 0.6]} material={nose}>
         <coneGeometry args={[0.07, 0.1, 3, 1]} />
@@ -222,20 +240,24 @@ function Director({ u, view, animate }: { u: Uniforms; view: View; animate: bool
     const actual = coreState(s)
     const current = steady(actual)
     const look = styled(current)
-    const mood = s.settings.mode && s.settings.mode !== 'normal'
-    const face = animate && !mood ? LOOK[actual] : look // ears and pupils still react
+    const sleepy = actual === 'error' || actual === 'offline'
+    const slit = CHARACTER[(s.settings.mode ?? 'normal') as Mode].pupil / CHARACTER.normal.pupil // each mode keeps its own eyes
     const delta = animate ? Math.min(raw, 0.05) : 100 // still mode jumps straight to the final pose
     if (animate) u.uTime.value += delta
     u.uColor.value.lerp(target.set(look.color), 1 - Math.exp(-delta * 2))
     u.uEnergy.value = damp(u.uEnergy.value, look.energy, 2.5, delta)
     if (animate) u.uFlow.value += delta * 0.25
     u.uPower.value = damp(u.uPower.value, look.power, 3, delta)
-    const [open, shape] = animate ? mouthNow() : [0, 0]
+    const face = faceNow()
+    const talking = s.voice.speaking // words shape the mouth; otherwise the feeling may hold it open
+    const [open, shape] = animate && talking ? mouthNow() : [face.open, face.round]
     u.uMouth.value = damp(u.uMouth.value, open, open > u.uMouth.value ? 34 : 24, delta) // opens faster than it closes
     u.uWide.value = damp(u.uWide.value, shape * Math.min(1, open * 2), 18, delta)
     u.uEars.value = damp(u.uEars.value, face.ears, 3, delta)
-    u.uPupil.value = damp(u.uPupil.value, face.pupil, 5, delta)
-    u.uLook.value.set(pointer.x, pointer.y)
+    u.uPupil.value = damp(u.uPupil.value, face.pupil * slit, 5, delta)
+    for (const [name, to, speed] of [['uSmile', face.smile, 6], ['uBrow', face.brow, 7], ['uLift', face.lift, 7], ['uSquint', face.squint, 7], ['uStare', face.wide, 9], ['uBlush', face.blush, 3]] as const) u[name].value = damp(u[name].value, to, speed, delta)
+    const own = sleepy ? 0 : Math.min(1, Math.hypot(...face.gaze)) // looking away in thought wins over watching the mouse
+    u.uLook.value.set(damp(u.uLook.value.x, pointer.x * (1 - own) + face.gaze[0], 8, delta), damp(u.uLook.value.y, pointer.y * (1 - own) + face.gaze[1], 8, delta))
     u.uOpen.value = damp(u.uOpen.value, current === 'offline' ? 0.25 : current === 'error' ? 0.05 : 1, animate ? 5 : 30, delta)
 
     const shot = SHOT[view]
@@ -268,7 +290,7 @@ export function Scene({ view }: { view: View }) {
   const motion = useStore((s) => s.settings.motion ?? 'full')
   const animate = motion === 'full' && !matchMedia('(prefers-reduced-motion: reduce)').matches
   const u = useMemo<Uniforms>(() => ({
-    uTime: { value: 1 }, uFlow: { value: 1 }, uMouth: { value: 0 }, uWide: { value: 0 }, uEars: { value: 0 }, uEnergy: { value: 0 }, uPower: { value: 0 }, uOpen: { value: 0 }, uPupil: { value: 0.4 },
+    uTime: { value: 1 }, uFlow: { value: 1 }, uMouth: { value: 0 }, uWide: { value: 0 }, uEars: { value: 0 }, uEnergy: { value: 0 }, uPower: { value: 0 }, uOpen: { value: 0 }, uPupil: { value: 0.4 }, uSmile: { value: 0.2 }, uBrow: { value: 0 }, uLift: { value: 0 }, uSquint: { value: 0 }, uStare: { value: 0 }, uBlush: { value: 0 },
     uColor: { value: new THREE.Color('#1d9bff') }, uLook: { value: new THREE.Vector2() },
   }), [])
   useEffect(() => {

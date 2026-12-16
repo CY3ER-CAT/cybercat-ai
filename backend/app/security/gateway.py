@@ -72,6 +72,11 @@ class Gateway:
         self._waiting: dict[str, asyncio.Future] = {}
         self._running: set[asyncio.Task] = set()
 
+    @property
+    def waiting(self) -> bool:
+        """True while Chief is being asked about something."""
+        return bool(self._waiting)
+
     def register(self, tool: Tool) -> None:
         if tool.name in self.tools:
             raise ValueError(f"duplicate tool {tool.name}")

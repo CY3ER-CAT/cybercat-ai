@@ -36,6 +36,7 @@ Do simple, harmless requests at once instead of asking what to do next; use the 
 Never ask for passwords or keys in chat; they belong in Settings."""
 
 active: dict[str, asyncio.Task] = {}
+planned: set[str] = set()  # conversations in the middle of a bigger job
 
 
 def system_prompt(agent: Agent, memories: list[str], voice: bool) -> str:
@@ -238,6 +239,7 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
             if len(plan) > 1 or (plan and plan[0]["skill"]):
                 if on_text:
                     on_text(f"I have a plan with {len(plan)} step{'s' if len(plan) > 1 else ''}, Chief. Starting now. ")
+                planned.add(conversation_id)
                 reply = await planner.run_plan(text, plan, ctx, conversation_id=conversation_id, role=private, pinned=pinned, voice=voice)
                 emit(reply)
             else:
@@ -255,6 +257,7 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
         return reply
     finally:
         active.pop(conversation_id, None)
+        planned.discard(conversation_id)
         bus.publish("idle", conversation_id=conversation_id)
 
 

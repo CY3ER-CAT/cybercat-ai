@@ -8,6 +8,7 @@ vi.mock('./api', () => ({ api: (...a: any[]) => api(...a), listen: (_e: any, up:
 vi.mock('./shell', async (real) => ({ ...(await real<object>()), isOpen: async () => windowOpen }))
 vi.mock('./scene/Scene', () => ({ Scene: () => null }))
 import { App } from './App'
+import { feel, feltNow, moodAskedFor, moodOfChief, moodOfSpeech } from './mood'
 import { coreState, mouthNow, sound, useStore } from './store'
 
 const first = useStore.getState()
@@ -191,4 +192,31 @@ test('a service connects through its own page, and the service can open the Apps
   await userEvent.click(await screen.findByRole('button', { name: 'Connect Vercel' }))
   expect(api).toHaveBeenCalledWith('connections/apps/vercel', 'POST')
   expect(await screen.findByText('I opened the page')).toBeTruthy()
+})
+
+test('the face follows the words', () => {
+  const said: [string, string | null][] = [['Good morning, Chief.', 'happy'], ['Vercel is connected, Chief.', 'happy'], ['GitHub is not connected.', 'sad'], ["Sorry, I couldn't open that.", 'sad'],
+    ['Careful, that email looks suspicious.', 'worried'], ['Wow, that is a lot of files!', 'surprised'], ['Shall I send it?', 'curious'], ["You're welcome, Chief.", 'love'], ['மன்னிக்கவும் Chief', 'sad'], ['The sky is blue.', null]]
+  for (const [text, mood] of said) expect([text, moodOfSpeech(text)]).toEqual([text, mood])
+  expect(moodOfChief('thank you so much')).toBe('love')
+  expect(moodAskedFor('show me an angry face')).toBe('angry')
+  expect(moodAskedFor('smile!')).toBe('happy')
+  expect(moodAskedFor('make a website about happy dogs and then check that every page works')).toBeNull()
+})
+
+test('an expression Chief asked for is not talked over, and then fades', () => {
+  feel('angry', 9, true, 1000)
+  feel('happy', 4, false, 2000)
+  expect(feltNow(2000)).toBe('angry')
+  expect(feltNow(10_001)).toBeNull()
+  feel('happy', 4, false, 10_002)
+  expect(feltNow(10_003)).toBe('happy')
+})
+
+test('a voice question shows the thinking face until the answer', () => {
+  useStore.setState({ online: true })
+  useStore.getState().handle({ type: 'voice', state: 'thinking' })
+  expect(coreState(useStore.getState())).toBe('thinking')
+  useStore.getState().handle({ type: 'voice', state: 'speaking' })
+  expect(coreState(useStore.getState())).toBe('speaking')
 })

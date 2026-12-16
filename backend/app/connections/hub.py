@@ -4,6 +4,7 @@ Reading runs by itself. Anything else is confirmed with its exact details, and d
 """
 import asyncio
 import contextlib
+import difflib
 import json
 import logging
 import re
@@ -24,9 +25,10 @@ from app.security.gateway import Assessment, Context, Tool, gateway
 
 log = logging.getLogger(__name__)
 PROTOCOL = "2025-06-18"
-_READS = re.compile(r"^(get|list|search|read|fetch|find|describe|show|view|check|lookup|query_docs|whoami)(?=[_\-A-Z]|$)|[_-](get|list|search|read|fetch)([_-]|$)")
-_WRITES = re.compile(r"(?i)(create|update|write|send|delete|remove|drop|destroy|execute|run|deploy|merge|push|add|set|edit|move|cancel|pay|refund|buy|purchase|invite|transfer)")
-_DELETES = re.compile(r"(?i)(delete|remove|drop|destroy|purge|wipe|terminate|refund|transfer|pay(?!ment)|purchase|buy)")
+_READS = {"get", "list", "search", "read", "fetch", "find", "describe", "show", "view", "check", "lookup", "query", "whoami", "inspect", "count", "browse"}
+_WRITES = {"create", "update", "write", "send", "execute", "run", "deploy", "redeploy", "merge", "push", "add", "set", "edit", "move", "cancel", "invite", "upload", "import",
+           "rename", "enable", "disable", "publish", "apply", "promote", "rollback", "restart", "trigger", "assign", "close", "reply", "post", "put", "patch", "sql"}
+_DELETES = {"delete", "remove", "drop", "destroy", "purge", "wipe", "terminate", "refund", "transfer", "pay", "purchase", "buy", "revoke"}
 
 
 class Unauthorised(Exception):
@@ -293,12 +295,12 @@ class CallArgs(AppArgs):
 
 def level_of(tool: dict) -> int:
     """2 reads, 4 changes, 5 deletes or spends. A name that sounds like a change beats a claim of being read-only."""
-    name, hints = tool["name"], tool.get("annotations") or {}
-    if _DELETES.search(name):
+    name, hint = tool["name"], (tool.get("annotations") or {}).get("readOnlyHint")
+    # Whole words only: "deployment" is a thing to read about, "deploy" is a change.
+    words = {w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", name)}
+    if words & _DELETES:
         return 5
-    if hints.get("readOnlyHint") is True and not _WRITES.search(name):
-        return 2
-    if hints.get("readOnlyHint") is None and _READS.search(name) and not _WRITES.search(name):
+    if not words & _WRITES and (hint is True or (hint is None and words & _READS)):
         return 2
     return 4
 
@@ -365,6 +367,9 @@ async def connect_directly(text: str, ctx: Context) -> str | None:
         return None
     name = match["app"].lower().strip(" .")
     service = named(name)
+    if service is None and name not in _ELSEWHERE and len(name) >= 5:  # misheard, such as "varsal": only a sign-in page opens, so a guess is harmless
+        close = difflib.get_close_matches(name, [s.name.lower() for s in CATALOG.values()], 1, 0.72)
+        service = named(close[0]) if close else None
     if service is None and name not in _ELSEWHERE:
         return None
     if gateway.stopped:
