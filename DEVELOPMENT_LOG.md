@@ -156,3 +156,6 @@ Choices:
   by the real name of what is there. From a phone everything is still confirmed.
 - "Mute cat" (top bar, or by voice) sets cat_silent: it listens as before and Home shows its answers as text.
 - Menus that agent-desktop refuses in the background are opened in front. Claude limits are read from Claude's own rate_limit_event.
+
+- research/social.py: social_search (GitHub, YouTube through Agent Reach; Reddit, X through our web search) and social_read. Reels are read from the public embed page;
+  the words shown (Vision) and spoken (Whisper) are worked out locally. No logins are used. A message with such a link goes to the research agent.

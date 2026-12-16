@@ -22,6 +22,8 @@ _AGAIN = re.compile(r"^\W*(?:(?:ok(?:ay)?|now|and|chief|please|bro)\W+)*(?:look|
 
 
 def wanted(text: str) -> bool:
+    if "://" in text:
+        return False  # "see this" means the link
     if _AGAIN.match(text):
         return True
     return len(text) < 400 and bool(_ASK.search(text)) and not _WORK.search(text)

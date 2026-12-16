@@ -590,3 +590,37 @@ async def test_claude_limit_in_words(monkeypatch):
     monkeypatch.setattr(brain, "get_pref", lambda *_a: {"at": now, "windows": {"five_hour": {"utilization": 0.58, "resetsAt": now + 60}, "seven_day": {"utilization": 0.46}}})
     reply = await brain.usage_directly("how much Claude usage is left")
     assert "42% of your 5-hour limit left" in reply and "54% of your weekly limit left" in reply
+
+
+# ---- Links and what people say
+R = "https://www.instagram.com/reel/DfVdtv7Oq0w/?gwpx=MW4xbHkyYmVvMHVoZA=="
+
+
+@pytest.mark.parametrize("text", [f"{R}   see thsi", f"{R} see the reel", f"see this {R}", R, "what is this https://github.com/rtk-ai/rtk", "https://youtu.be/dQw4w9WgXcQ summarise",
+                                  "read https://www.reddit.com/r/python/comments/abc/ and tell me what they think", "look at this https://x.com/someone/status/123"])
+def test_a_link_is_read_not_the_screen(text):
+    assert route(text) is None and choose(text).id == "research"
+
+
+@pytest.mark.parametrize("text", [f"send {R} to Ravi on WhatsApp", f"send {R} to me on WhatsApp"])
+def test_a_link_can_still_be_sent(text):
+    assert route(text)[0] == "whatsapp" and choose(text).id != "research"
+
+
+@pytest.mark.parametrize(("url", "fine"), [(R, True), ("https://instagram.com/p/Dabc123/", True), ("https://github.com/rtk-ai/rtk", True), ("https://evil.example/instagram.com/reel/Dabc123", False), ("https://github.com.evil.example/a/b", False),
+                                           ("file:///etc/passwd", False), ("--help", False), ("https://github.com/a/b --backend opencli", False), ("http://localhost:8737/api", False)])
+def test_only_known_sites_are_read(url, fine):
+    from app.research import social
+    if fine:
+        assert social._assess_read(social.ReadArgs(url=url), Context()).level == 2
+    else:
+        with pytest.raises(PermissionError):
+            social._assess_read(social.ReadArgs(url=url), Context())
+
+
+def test_the_video_comes_only_from_instagram():
+    from app.research import social
+    page = '{\\"video_url\\":\\"https:\\\\\\/\\\\\\/%s\\\\\\/v.mp4?a=1\\u0026b=2\\"}'
+    assert social.video_address(page % "scontent.x.fbcdn.net") == "https://scontent.x.fbcdn.net/v.mp4?a=1&b=2"
+    assert social.video_address(page % "evil.example") is None and social.video_address("nothing") is None
+    assert social.caption('<div class="Caption"><a>bob</a> Hello <b>you</b><div class="CaptionComments">View all</div></div>') == "bob Hello you"

@@ -28,7 +28,7 @@ from app.intelligence import router
 from app.intelligence.providers import ProviderError
 from app.memory import learn
 from app.remote.service import remote
-from app.research import web
+from app.research import social, web
 from app.security import scanner
 from app.security.gateway import Denied, gateway
 from app.skills import library as skills
@@ -39,7 +39,7 @@ ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420
 
 
 def register_tools() -> None:
-    for module in (files, terminal, web, computer_tools, hands, sites, everyday, settings, gmail, chats, hub, whatsapp, notion, agent_tools, scanner, skills):
+    for module in (files, terminal, web, social, computer_tools, hands, sites, everyday, settings, gmail, chats, hub, whatsapp, notion, agent_tools, scanner, skills):
         module.register()
 
 

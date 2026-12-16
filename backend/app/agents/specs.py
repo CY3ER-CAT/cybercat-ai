@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 READ = ["list_files", "read_file", "search_files"]
 EDIT = [*READ, "write_file", "edit_file", "make_folder", "move_file", "trash", "run_command"]
-WEB = ["web_search", "read_page", "save_research"]
+WEB = ["web_search", "read_page", "save_research", "social_search", "social_read"]
 MEMORY = ["remember", "recall"]
 CONNECT = ["whatsapp_chat", "gmail_search", "gmail_read", "gmail_send", "open_chat"]
 APPS = ["connect_app", "app_tools", "app_call"]
@@ -39,7 +39,7 @@ AGENTS = {a.id: a for a in [
           "is authorised to do. Do not attack or scan systems. Separate confirmed findings from possible ones.",
           r"\b(vulnerab\w*|security|owasp|cve|exploit|ctf|pentest|malware|phishing|secure)\b"),
     Agent("research", "Research", "research", (*EVERYDAY, *APPS, "open_app", "open_website", *SKILLS, *WEB, *READ, "recall"), 4,
-          "Research with web_search, then read the best pages before answering. Cite the URL for each claim. Label "
+          "For a link from Instagram, GitHub, YouTube, Reddit or X use social_read, then tell Chief what it says, what is true in it and whether it is useful. Use social_search for projects, videos and opinions. Otherwise research with web_search, then read the best pages before answering. Cite the URL for each claim. Label "
           "anything you did not confirm in a source as your own inference.",
           r"\b(research|look up|search (?:for|the web)|latest|news|documentation|paper|compare)\b"),
     Agent("project", "Project Management", "fast", (*APPS, "open_app", "open_website", *TASKS, *READ, *MEMORY), 3,
@@ -65,7 +65,7 @@ AGENTS = {a.id: a for a in [
           r"^(?!.*\b(?:build|code|debug|bug|fix|refactor|website|script)\b).*(?:\b(?:vercel|netlify|supabase|cloudflare|railway|heroku|digital ?ocean|prisma|gitlab|github|hugging ?face|notion|todoist|jira|"
           r"confluence|clickup|airtable|monday\.com|canva|miro|dropbox|webflow|zapier|paypal)\b|"
           r"\b(?:my|on|in|from|to)\s+(?:render|linear|sentry|neon|stripe|wix)\b)"),
-    Agent("companion", "Voice Companion", "voice", (*HANDS, *EVERYDAY, "system_status", "open_app", "open_website", *TASKS, *MEMORY, "web_search", "whatsapp_chat", "open_chat", "gmail_search", "gmail_read", "gmail_send", *APPS, "delegate"), 5,
+    Agent("companion", "Voice Companion", "voice", (*HANDS, *EVERYDAY, "system_status", "open_app", "open_website", *TASKS, *MEMORY, "web_search", "read_page", "social_search", "social_read", "whatsapp_chat", "open_chat", "gmail_search", "gmail_read", "gmail_send", *APPS, "delegate"), 5,
           "Have a natural conversation. For work inside an app on this computer use app_look, then app_act, and check what it shows. Hand multi-step specialist work to another agent with delegate."),
     Agent("data", "Data Science / ML", "coding", (*APPS, *SKILLS, *EDIT, *WEB), 5,
           "Analyse data and run ML experiments in Python. Compute numbers by running code, never by guessing.",
@@ -85,9 +85,14 @@ AGENTS = {a.id: a for a in [
 INSIDE = re.compile(r"^(?!.*\b(?:python|script|code|html|api|extension|program)\b).*\b(?:in|into|inside|on|using|from|open|to)\s+(?:the\s+|my\s+|apple\s+|microsoft\s+)?(?:notes(?!\.\w)|pages(?!\s+\d)|keynote|numbers(?=\s+app|\W*$)|word(?=\s+(?:app|document)|\W*$|\s+and)|excel|"
                     r"powerpoint|calendar|reminders|spotify|safari|brave|chrome|finder|preview|photos|maps|calculator|freeform|obsidian|stickies|textedit)\b", re.IGNORECASE)
 
+# A link to read, rather than a message to write or a project to change.
+LINK = re.compile(r"^(?!.*\b(?:send|message|share|clone|deploy|fix|build|commit|install)\b).*https?://(?:\w+\.)?(?:instagram|reddit|redd|x|twitter|youtube|youtu|github)\.(?:com|it|be)/", re.IGNORECASE | re.DOTALL)
+
 
 def choose(text: str) -> Agent:
     """First specialist whose words appear; plain conversation stays with the companion."""
+    if LINK.search(text):
+        return AGENTS["research"]
     if INSIDE.search(text):
         return AGENTS["sysadmin"]
     for key in ("finance", "security", "devops", "data", "productivity", "communication", "project", "apps", "research", "software", "sysadmin"):
