@@ -1,5 +1,6 @@
 """Opening websites in Chief's browser, and recognising simple requests for it without asking a model."""
 import asyncio
+import logging
 import re
 from urllib.parse import quote_plus, urlsplit
 
@@ -9,6 +10,7 @@ from app.computer.adapters import adapter
 from app.security.gateway import Assessment, Context, Tool, gateway
 from app.security.secrets import contains_secret
 
+log = logging.getLogger(__name__)
 SITES = {
     "youtube": "https://www.youtube.com/", "google": "https://www.google.com/", "gmail": "https://mail.google.com/",
     "google maps": "https://www.google.com/maps", "google drive": "https://drive.google.com/", "github": "https://github.com/",
@@ -94,6 +96,13 @@ async def open_directly(text: str, ctx: Context) -> str | None:
     if not found:
         return None
     url, browser, label = found
+    if url.startswith(SEARCH["youtube"]) and re.search(r"\bplay\b", text, re.IGNORECASE) and not gateway.stopped:
+        from app.computer import everyday  # imported late, as only this needs it
+        try:
+            query = label.removesuffix(" on YouTube")
+            return f"Playing {await everyday.play(query, BROWSERS[browser] if browser else None)}, Chief."
+        except Exception:
+            log.info("no direct video; showing the results instead")
     ctx.known_urls.add(url)  # Chief's own words, not the model's
     ctx.reason = text[:1000]
     try:

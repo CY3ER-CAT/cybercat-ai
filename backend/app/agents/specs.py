@@ -7,6 +7,7 @@ WEB = ["web_search", "read_page", "save_research"]
 MEMORY = ["remember", "recall"]
 CONNECT = ["gmail_search", "gmail_read", "gmail_send", "open_chat"]
 APPS = ["connect_app", "app_tools", "app_call"]
+EVERYDAY = ["play_video", "video_transcript", "weather", "news", "music_control", "set_volume", "daily_briefing"]
 SKILLS = ["find_skills", "use_skill"]
 TASKS = ["list_projects", "list_tasks", "add_task", "update_task"]
 DESKTOP = ["system_status", "list_processes", "list_windows", "open_app", "open_website", "quit_app", "read_window", "read_screen",
@@ -36,13 +37,13 @@ AGENTS = {a.id: a for a in [
           "Give defensive security help: code review, dependency risk, log analysis, hardening, and CTF or lab work Chief "
           "is authorised to do. Do not attack or scan systems. Separate confirmed findings from possible ones.",
           r"\b(vulnerab\w*|security|owasp|cve|exploit|ctf|pentest|malware|phishing|secure)\b"),
-    Agent("research", "Research", "research", (*APPS, "open_app", "open_website", *SKILLS, *WEB, *READ, "recall"), 4,
+    Agent("research", "Research", "research", (*EVERYDAY, *APPS, "open_app", "open_website", *SKILLS, *WEB, *READ, "recall"), 4,
           "Research with web_search, then read the best pages before answering. Cite the URL for each claim. Label "
           "anything you did not confirm in a source as your own inference.",
           r"\b(research|look up|search (?:for|the web)|latest|news|documentation|paper|compare)\b"),
     Agent("project", "Project Management", "fast", (*APPS, "open_app", "open_website", *TASKS, *READ, *MEMORY), 3,
           "Track projects, tasks, progress and blockers using the task tools.", r"\b(milestone|blocker|project status|roadmap)\b"),
-    Agent("sysadmin", "System Administration", "fast", (*DESKTOP, *READ, "make_folder", "move_file", "trash", "run_command"), 5,
+    Agent("sysadmin", "System Administration", "fast", (*EVERYDAY, *DESKTOP, *READ, "make_folder", "move_file", "trash", "run_command"), 5,
           "Operate this computer and organise its files. Prefer read_window over read_screen, and labelled controls over guessing coordinates. "
           "After clicking or typing, read the window again to confirm it worked. Opening an app or website needs no such check.",
           r"\b(open|launch|quit|close|click|type|scroll|screen|window|cpu|ram|battery|disk|storage|process(?:es)?|files?|folders?|"
@@ -61,7 +62,7 @@ AGENTS = {a.id: a for a in [
           r"^(?!.*\b(?:build|code|debug|bug|fix|refactor|website|script)\b).*(?:\b(?:vercel|netlify|supabase|cloudflare|railway|heroku|digital ?ocean|prisma|gitlab|github|hugging ?face|notion|todoist|jira|"
           r"confluence|clickup|airtable|monday\.com|canva|miro|dropbox|webflow|zapier|paypal)\b|"
           r"\b(?:my|on|in|from|to)\s+(?:render|linear|sentry|neon|stripe|wix)\b)"),
-    Agent("companion", "Voice Companion", "voice", ("system_status", "open_app", "open_website", *TASKS, *MEMORY, "web_search", "open_chat", "gmail_search", "gmail_read", "gmail_send", *APPS, "delegate"), 5,
+    Agent("companion", "Voice Companion", "voice", (*EVERYDAY, "system_status", "open_app", "open_website", *TASKS, *MEMORY, "web_search", "open_chat", "gmail_search", "gmail_read", "gmail_send", *APPS, "delegate"), 5,
           "Have a natural conversation. Hand multi-step specialist work to another agent with delegate."),
     Agent("data", "Data Science / ML", "coding", (*APPS, *SKILLS, *EDIT, *WEB), 5,
           "Analyse data and run ML experiments in Python. Compute numbers by running code, never by guessing.",
@@ -72,7 +73,7 @@ AGENTS = {a.id: a for a in [
     Agent("finance", "Financial Analysis", "reasoning", (*WEB, *READ), 2,
           "Provide financial data analysis and research. You cannot place trades or move money. State your data's date and "
           "source, and the uncertainty.", r"\b(stocks?|shares?|invest\w*|portfolio|nifty|sensex|crypto|market cap)\b"),
-    Agent("productivity", "Personal Productivity", "fast", (*APPS, *TASKS, *MEMORY, *SKILLS, *READ, "write_file", "make_folder", "open_app", "open_website"), 3,
+    Agent("productivity", "Personal Productivity", "fast", (*EVERYDAY, *APPS, *TASKS, *MEMORY, *SKILLS, *READ, "write_file", "make_folder", "open_app", "open_website"), 3,
           "Organise tasks, notes, documents and reminders. Read and save files with your file tools, not by opening apps.", r"\b(remind|reminder|to-?do|tasks?|schedule|note down|remember)\b"),
 ]}
 

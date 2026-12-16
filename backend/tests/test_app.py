@@ -1229,3 +1229,31 @@ async def test_a_small_local_model_gets_short_instructions_and_cannot_loop(ai):
     small_talk, _first, _second, last = fake.seen[:4]
     assert len(small_talk[1][0]["content"]) < 1200 and "face:" not in small_talk[1][0]["content"] and small_talk[2] == []
     assert last[2] == []
+
+
+# --- everyday helpers ---
+@pytest.mark.parametrize("text,tool,args", [("what's the weather in Chennai today?", "weather", {"place": "Chennai"}), ("weather", "weather", {"place": ""}),
+    ("tell me the latest news about cricket", "news", {"topic": "cricket"}), ("give me my daily briefing", "daily_briefing", {}),
+    ("set the volume to 40%", "set_volume", {"percent": 40}), ("skip this song", "music_control", {"action": "next"})])
+def test_everyday_requests_need_no_model(text, tool, args):
+    from app.computer.everyday import parse
+    assert parse(text) == (tool, args)
+
+
+@pytest.mark.parametrize("text", ["build a weather app", "write news about my shop", "set volume to 400", "will the weather ruin my trip to Ooty and what should I pack"])
+def test_bigger_everyday_requests_go_to_the_assistant(text):
+    from app.computer.everyday import parse
+    assert parse(text) is None
+
+
+async def test_play_opens_the_first_video_or_falls_back_to_results(ai, monkeypatch):
+    from app.computer import everyday, sites
+    page, opened = ['x"videoRenderer":{"videoId":"abcdefghijk","t":1,"title":{"runs":[{"text":"Lofi \\u0026 chill"}]}}'], []
+    monkeypatch.setattr(gateway, "stopped", False)
+    monkeypatch.setattr("httpx.AsyncClient", lambda **k: REAL_CLIENT(transport=httpx.MockTransport(lambda _r: httpx.Response(200, text=page[0]))))
+    monkeypatch.setattr(sites.adapter, "open_url", lambda url, browser: opened.append((url, browser)), raising=False)
+    assert everyday.adapter is sites.adapter
+    assert await orchestrator.chat(conversation(), "play lofi on youtube in brave") == "Playing Lofi & chill, Chief."
+    page[0] = "nothing"
+    await orchestrator.chat(conversation(), "play lofi on youtube")
+    assert opened == [("https://www.youtube.com/watch?v=abcdefghijk", "Brave Browser"), ("https://www.youtube.com/results?search_query=lofi", None)]
