@@ -96,3 +96,9 @@ Choices:
 - The phone page fails on Wi-Fi that isolates devices, so Chief's own Telegram bot is a second remote. It answers one paired user,
   ignores messages older than 5 minutes and can approve up to level 4 after showing the full action.
 - Optional learning: lasting facts from what Chief says, plus foreground app names by time of day. No screens, typing or window titles.
+
+## 2026-12-16: Connected services
+- "Connect to Vercel" opens the service's own sign-in page (remote MCP server, OAuth with client registration and PKCE). GitHub uses the sign-in of the
+  `gh` command; Render needs a pasted key. Tokens are in the Keychain.
+- Reading runs by itself; changes are level 4 and deletions level 5. A tool name that sounds like a change overrides a read-only claim.
+- 26 of the listed services accepted registration on this date. Figma only admits approved apps. Netlify was not reachable to test.

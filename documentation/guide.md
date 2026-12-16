@@ -39,6 +39,9 @@ Cloud models are used only where you pick them. Adding one for Tamil is recommen
 My computer > Apps connects Gmail (with a Google app password) and your own Telegram bot, which lets you use me from your phone on any
 network. WhatsApp, Telegram and Instagram chats need no setup: I write the message and you press Send.
 
+Say "connect to Vercel" (or Notion, Supabase, GitHub and others in the list) and that service's own page opens; press Allow. I read by myself,
+ask before changing anything, and deleting can only be approved at the computer.
+
 ## Learning
 Memory > Learning turns it on or off, shows what was picked up and can forget all of it.
 

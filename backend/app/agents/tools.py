@@ -43,7 +43,7 @@ class DocArgs(BaseModel):
 
 
 class DelegateArgs(BaseModel):
-    agent: Literal["software", "security", "research", "project", "sysadmin", "data", "devops", "finance", "productivity", "communication"]
+    agent: Literal["software", "security", "research", "project", "sysadmin", "data", "devops", "finance", "productivity", "communication", "apps"]
     goal: str = Field(description="Complete, self-contained instruction")
 
 

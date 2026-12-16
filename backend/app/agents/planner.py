@@ -18,7 +18,7 @@ from app.skills.library import RULES, library
 MAX_PLAN = 5
 STEP_LIMIT = 12  # tool rounds per step, so one step cannot wander off
 MAX_BLOCKED = 2  # one blocked step may not matter to the rest; two mean the job is going nowhere
-WORKERS = ["software", "security", "research", "sysadmin", "data", "devops", "finance", "productivity"]
+WORKERS = ["software", "security", "research", "sysadmin", "data", "devops", "finance", "productivity", "apps"]
 _ASKED = re.compile(r"\b(plan (it|and|this|then)|make a plan|step by step|execute (it|the plan|this))\b", re.IGNORECASE)
 _CHAIN = re.compile(r"\b(and then|then|after that|finally|next,)\b|\b1[.)] .*\b2[.)] ", re.IGNORECASE | re.DOTALL)
 _BIG = re.compile(r"\b(build|create|develop|make|design|implement|write|set ?up|refactor|migrate|research|analy[sz]e|compare|audit|"

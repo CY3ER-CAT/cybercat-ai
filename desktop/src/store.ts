@@ -14,7 +14,7 @@ type State = {
   online: boolean; stopped: boolean; page: string; compact: boolean
   conversation: string | null; messages: Message[]; stream: string; busy: boolean
   plan: PlanStep[]; planning: boolean
-  met: boolean; micStarting: boolean; claudeUsed: number | null
+  openTab: string | null; met: boolean; micStarting: boolean; claudeUsed: number | null
   activity: Activity | null; approvals: Approval[]; model: { name: string; local: boolean } | null
   voice: { mode: string; muted: boolean; speaking: boolean; microphone_active: boolean }
   settings: Record<string, any>; system: any; toast: { text: string; error: boolean } | null; tick: number
@@ -49,7 +49,7 @@ let toastTimer = 0
 export const useStore = create<State>((set, get) => ({
   online: false, stopped: false, page: 'home', compact: false,
   conversation: null, messages: [], stream: '', busy: false,
-  plan: [], planning: false, met: false, micStarting: false, claudeUsed: null,
+  plan: [], planning: false, openTab: null, met: false, micStarting: false, claudeUsed: null,
   activity: null, approvals: [], model: null,
   voice: { mode: 'off', muted: false, speaking: false, microphone_active: false },
   settings: {}, system: null, toast: null, tick: 0,
@@ -125,6 +125,12 @@ export const useStore = create<State>((set, get) => ({
       case 'idle':
         set({ plan: [], planning: false })
         if (mine) set({ busy: false, stream: '', activity: null })
+        break
+      case 'connections':
+        set({ tick: state.tick + 1 })
+        break
+      case 'show':
+        set({ page: event.page, openTab: event.tab })
         break
       case 'claude_usage':
         set({ claudeUsed: event.used })

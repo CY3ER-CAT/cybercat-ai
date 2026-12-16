@@ -6,10 +6,37 @@ import { useStore } from '../store'
 
 const Open = ({ url, children }: { url: string; children: string }) => <Button onClick={() => void openExternal(url)}>{children}</Button>
 
+type Service = { id: string; name: string; hint: string; sign_in: 'page' | 'github' | 'key'; key_page: string; connected: boolean; waiting: boolean }
+
+function Services({ services, reload }: { services: Service[]; reload: () => Promise<unknown> }) {
+  const { attempt, notify } = useStore()
+  const [asking, setAsking] = useState('')
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState('')
+  const run = async (id: string, job: () => Promise<unknown>) => { setBusy(id); const ok = await attempt(async () => { await job(); await reload() }); setBusy(''); return ok }
+  const connect = (s: Service) => run(s.id, async () => { const { text } = await api(`connections/apps/${s.id}`, 'POST'); notify(text); if (text.includes('key page')) setAsking(s.id) })
+  return (
+    <Panel title="Your services">
+      <p>Say "connect to Vercel" or press Connect. The service's own page opens, and you press Allow.</p>
+      <div className="mt-3 grid gap-x-6 sm:grid-cols-2">
+        {[...services].sort((a, b) => Number(b.connected) - Number(a.connected)).map((s) => (
+          <div className="row flex-wrap" key={s.id}>
+            <div><strong>{s.name}</strong> {s.connected && <span className="text-cyan-300">Connected</span>}<p className="dim text-sm">{s.hint}</p></div>
+            {s.connected ? <Button disabled={busy === s.id} aria-label={`Disconnect ${s.name}`} onClick={() => run(s.id, () => api(`connections/apps/${s.id}`, 'DELETE'))}>Disconnect</Button>
+              : <span className="flex gap-2">{s.sign_in !== 'page' && asking !== s.id && <Button aria-label={`Paste a key for ${s.name}`} onClick={() => setAsking(s.id)}>Paste key</Button>}<Button aria-label={`Connect ${s.name}`} disabled={busy === s.id} onClick={() => connect(s)}>{s.waiting ? 'Open page again' : busy === s.id ? 'Opening...' : 'Connect'}</Button></span>}
+            {asking === s.id && !s.connected && <form className="flex w-full gap-2" onSubmit={async (e) => { e.preventDefault(); if (await run(s.id, () => api(`connections/apps/${s.id}/key`, 'POST', { key }))) { setKey(''); setAsking('') } }}><input className="field flex-1" type="password" autoComplete="off" autoFocus placeholder={`${s.name} key`} aria-label={`${s.name} key`} value={key} onChange={(e) => setKey(e.target.value)} required minLength={8} /><Button type="submit" kind="primary" disabled={busy === s.id}>Save</Button></form>}
+          </div>
+        ))}
+      </div>
+      <p className="dim mt-3 text-sm">I look things up by myself, but ask before changing anything, and deleting can only be approved at this computer. Sign-ins stay in this computer's credential store.</p>
+    </Panel>
+  )
+}
+
 /** Accounts and apps the cat can work with, and the phone through Telegram. */
 export function Connect() {
   const { attempt } = useStore()
-  const { data, reload } = useData<any>('connections', { gmail: null, telegram: {} })
+  const { data, reload } = useData<any>('connections', { gmail: null, telegram: {}, apps: [] })
   const [address, setAddress] = useState('')
   const [secret, setSecret] = useState('')
   const [token, setToken] = useState('')
@@ -21,6 +48,7 @@ export function Connect() {
   const bot = data.telegram
   return (
     <>
+      <Services services={data.apps} reload={reload} />
       <Panel title="Phone control with Telegram" action={bot.username && <Button kind="danger" disabled={!!busy} onClick={() => run('telegram', async () => { await api('connections/telegram', 'DELETE'); setCode('') })}>Disconnect</Button>}>
         {!bot.username ? (
           <>

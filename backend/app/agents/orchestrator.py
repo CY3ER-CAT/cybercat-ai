@@ -6,6 +6,8 @@ from sqlalchemy import func, select, update
 from app.agents import planner
 from app.agents.specs import AGENTS, Agent, choose
 from app.computer import apps, sites
+from app.connections import hub
+from app.connections.catalog import CATALOG
 from app.core import modes
 from app.core.events import bus
 from app.database.models import AgentExecution, AgentTask, Conversation, Message, now
@@ -45,6 +47,8 @@ def system_prompt(agent: Agent, memories: list[str], voice: bool) -> str:
                      "in Brab\" means \"open YouTube in Brave\"), and ask only if a wrong guess would do harm.")
     if memories:
         parts.append("What you remember that may be relevant:\n" + "\n".join(f"- {m}" for m in memories))
+    if "app_call" in agent.tools and (on := hub.hub.connected()):
+        parts.append("Connected services, used with app_tools and app_call: " + ", ".join(CATALOG[i].name for i in on))
     if usual := learn.habits():
         parts.append("Apps Chief usually uses: " + "; ".join(f"{part}: {', '.join(names)}" for part, names in usual.items()))
     return "\n\n".join(parts)
@@ -203,7 +207,8 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
                 on_text(reply)
             bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="companion"))
             return reply
-        if not images and (reply := await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)):
+        if not images and (reply := await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)
+                           or await hub.connect_directly(text, ctx)):
             if on_text:
                 on_text(reply)
             bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="sysadmin"))

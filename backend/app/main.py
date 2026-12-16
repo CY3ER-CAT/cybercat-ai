@@ -16,7 +16,7 @@ from app.agents import tools as agent_tools
 from app.api.routes import api
 from app.computer import sites
 from app.computer import tools as computer_tools
-from app.connections import chats, gmail
+from app.connections import chats, gmail, hub
 from app.connections.telegram import bot
 from app.core import power
 from app.core.config import VERSION, local_token, port
@@ -39,7 +39,7 @@ ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420
 
 
 def register_tools() -> None:
-    for module in (files, terminal, web, computer_tools, sites, gmail, chats, agent_tools, scanner, skills):
+    for module in (files, terminal, web, computer_tools, sites, gmail, chats, hub, agent_tools, scanner, skills):
         module.register()
 
 

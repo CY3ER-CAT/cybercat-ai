@@ -14,6 +14,8 @@ from app.agents.tools import utc
 from app.computer.adapters import Unsupported, adapter
 from app.computer.tools import system_status
 from app.connections import gmail
+from app.connections.catalog import CATALOG
+from app.connections.hub import hub
 from app.connections.telegram import bot
 from app.core import modes, power, service
 from app.core.config import VERSION
@@ -314,7 +316,29 @@ class TelegramBody(BaseModel):
 
 @api.get("/connections")
 def connections():
-    return {"gmail": get_pref("gmail"), "telegram": bot.status()}
+    return {"gmail": get_pref("gmail"), "telegram": bot.status(), "apps": hub.status()}
+
+
+class KeyBody(BaseModel):
+    key: str = Field(min_length=8, max_length=400)
+
+
+@api.post("/connections/apps/{app_id}")
+async def connect_app(app_id: str):
+    awake()
+    return {"text": await hub.connect(found(CATALOG.get(app_id), "app")), **connections()}
+
+
+@api.post("/connections/apps/{app_id}/key")
+async def connect_app_key(app_id: str, body: KeyBody):
+    await hub.connect_key(found(CATALOG.get(app_id), "app"), body.key)
+    return connections()
+
+
+@api.delete("/connections/apps/{app_id}")
+async def disconnect_app(app_id: str):
+    await hub.disconnect(found(CATALOG.get(app_id), "app"))
+    return connections()
 
 
 @api.post("/connections/gmail")

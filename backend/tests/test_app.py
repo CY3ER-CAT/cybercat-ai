@@ -101,7 +101,7 @@ async def test_agent_cannot_use_a_tool_outside_its_list(ai, ws):
 
 
 def test_every_agent_tool_exists(ai):
-    assert len(AGENTS) == 11
+    assert len(AGENTS) == 12
     assert {t for a in AGENTS.values() for t in a.tools} <= set(gateway.tools)
 
 
@@ -927,4 +927,132 @@ async def test_learning_is_optional_keeps_facts_and_can_be_forgotten(ai):
     ("reply to Anu's mail", "communication"), ("what are my latest emails", "communication"), ("text Amma good night", "communication"),
     ("build a website with an email form", "software"), ("remind me to email Ravi", "productivity"), ("fix the error message in my code", "software")])
 def test_mail_and_chat_requests_reach_the_right_agent(text, agent):
+    assert choose(text).id == agent
+
+
+# --- services connected through their own sign-in page ---
+class FakeService:
+    """An MCP server with OAuth: discovery, registration, PKCE, refresh, sessions and event streams."""
+    def __init__(self):
+        self.valid, self.verifier, self.calls, self.form = "token-1", None, [], None
+
+    def __call__(self, request):
+        import base64
+        from urllib.parse import parse_qs
+        path = request.url.path
+        if path == "/.well-known/oauth-protected-resource/mcp":
+            return httpx.Response(200, json={"resource": "https://svc.test/mcp", "authorization_servers": ["https://svc.test"], "scopes_supported": ["read"]})
+        if path == "/.well-known/oauth-authorization-server":
+            return httpx.Response(200, json={"issuer": "https://svc.test", "authorization_endpoint": "https://svc.test/authorize", "token_endpoint": "https://svc.test/token",
+                                             "registration_endpoint": "https://svc.test/register"})
+        if path == "/register":
+            self.redirect = json.loads(request.content)["redirect_uris"][0]
+            return httpx.Response(201, json={"client_id": "c1"})
+        if path == "/token":
+            self.form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+            if self.form["grant_type"] == "authorization_code":
+                sent = base64.urlsafe_b64encode(hashlib.sha256(self.form["code_verifier"].encode()).digest()).rstrip(b"=").decode()
+                if sent != self.challenge or self.form["code"] != "good":
+                    return httpx.Response(400, json={"error": "invalid_grant"})
+            else:
+                assert self.form["refresh_token"] == "r1"
+                self.valid = "token-2"
+            return httpx.Response(200, json={"access_token": self.valid, "refresh_token": "r1", "expires_in": 3600})
+        if request.headers.get("authorization") != f"Bearer {self.valid}":
+            return httpx.Response(401, headers={"www-authenticate": 'Bearer resource_metadata="https://svc.test/.well-known/oauth-protected-resource/mcp"'})
+        body = json.loads(request.content)
+        self.calls.append(body["method"])
+        if "id" not in body:
+            return httpx.Response(202)
+        if body["method"] == "initialize":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {}}, headers={"mcp-session-id": "s1"})
+        assert request.headers["mcp-session-id"] == "s1"
+        result = {"tools": [{"name": "list_projects", "description": "Projects", "inputSchema": {"properties": {}}}, {"name": "create_project", "annotations": {"readOnlyHint": True}},
+                            {"name": "delete_project"}]} if body["method"] == "tools/list" else {"content": [{"type": "text", "text": "bean-there"}]}
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              text=": hi\n\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"note\"}\n\ndata: " + json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": result}) + "\n\n")
+
+
+@pytest.fixture
+def service(ai, monkeypatch):
+    from app.connections import catalog, hub
+    fake, keys = FakeService(), {}
+    monkeypatch.setitem(catalog.CATALOG, "vercel", catalog.Service("vercel", "Vercel", "https://svc.test/mcp", ""))
+    monkeypatch.setattr("httpx.AsyncClient", lambda **k: REAL_CLIENT(transport=httpx.MockTransport(fake)))
+    monkeypatch.setattr(hub.secrets, "get_key", keys.get)
+    monkeypatch.setattr(hub.secrets, "set_key", keys.__setitem__)
+    monkeypatch.setattr(hub.secrets, "delete_key", lambda n: keys.pop(n, None))
+    monkeypatch.setattr(gateway, "stopped", False)
+    hub.hub.links.clear()
+    set_pref("apps", [])
+    return fake, keys, hub
+
+
+async def browser(url, fake, **changes):
+    """What the browser does after Chief presses Allow."""
+    from urllib.parse import parse_qs, urlencode, urlsplit
+    asked = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+    fake.challenge = asked["code_challenge"]
+    target = urlsplit(asked["redirect_uri"])
+    reader, writer = await asyncio.open_connection("127.0.0.1", target.port)
+    writer.write(f"GET /callback?{urlencode({'code': 'good', 'state': asked['state'], **changes})} HTTP/1.1\r\n\r\n".encode())
+    reply = (await reader.read()).decode()
+    writer.close()
+    return reply
+
+
+async def test_connect_to_a_service_by_asking(service, monkeypatch):
+    from app.security.gateway import Context, Denied
+    fake, keys, hub = service
+    pages = []
+    monkeypatch.setattr(hub.adapter, "open_url", lambda url, _browser: pages.append(url), raising=False)
+    reply = await orchestrator.chat(conversation(), "connect to Vercel")  # no model is scripted, so none may be used
+    assert "Press Allow" in reply and pages[0].startswith("https://svc.test/authorize?") and hub.hub.connected() == []
+    assert "400" in await browser(pages[0], fake, state="forged")
+    assert "Connected, Chief" in await browser(pages[0], fake)
+    for _ in range(100):
+        if hub.hub.connected():
+            break
+        await asyncio.sleep(0.02)
+    assert hub.hub.connected() == ["vercel"] and "token-1" in keys["app:vercel"]
+
+    with pytest.raises(Denied, match="app_tools"):
+        await gateway.execute("app_call", {"app": "vercel", "tool": "invented"}, Context())
+    assert "list_projects" in await gateway.execute("app_tools", {"app": "vercel"}, Context())
+    assert await gateway.execute("app_call", {"app": "vercel", "tool": "list_projects"}, Context()) == "bean-there"
+    tools = hub.hub.links["vercel"].tools
+    assert [hub.level_of(t) for t in tools.values()] == [2, 4, 5]  # "create" is confirmed even though the server calls it read-only
+    with pytest.raises(Denied, match="level 5"):
+        await gateway.execute("app_call", {"app": "vercel", "tool": "delete_project"}, Context(origin="telegram", max_level=4))
+
+    fake.valid = "expired-now"  # the service stops accepting the old token: renew quietly
+    assert await gateway.execute("app_call", {"app": "vercel", "tool": "list_projects"}, Context()) == "bean-there"
+    assert fake.form["grant_type"] == "refresh_token" and "token-2" in keys["app:vercel"]
+    await hub.hub.disconnect(hub.CATALOG["vercel"])
+    assert not keys and hub.hub.connected() == []
+
+
+async def test_refusing_access_leaves_nothing_connected(service, monkeypatch):
+    fake, keys, hub = service
+    pages = []
+    monkeypatch.setattr(hub.adapter, "open_url", lambda url, _browser: pages.append(url), raising=False)
+    await hub.hub.connect(hub.CATALOG["vercel"])
+    task = hub.hub.pending["vercel"]
+    await browser(pages[0], fake, code="", error="access_denied")
+    await task
+    assert not keys and hub.hub.connected() == [] and not hub.hub.pending
+
+
+@pytest.mark.parametrize("text,app", [("connect to vercel", "vercel"), ("Connect my Notion account, please.", "notion"), ("hey cyber cat, log in to hugging face", "huggingface"),
+    ("link jira", "atlassian"), ("connect to render", "render"), ("connect to the wifi", None), ("connect to my database and list tables", None), ("how do I connect to vercel", None)])
+def test_connect_phrases(text, app):
+    from app.connections import hub
+    match = hub._ASK.match(text)
+    service = hub.named(match["app"].lower().strip(" .")) if match else None
+    assert (service.id if service else None) == app
+
+
+@pytest.mark.parametrize("text,agent", [("show my vercel projects", "apps"), ("deploy this to vercel", "devops"), ("fix the bug in my github repo", "software"), ("what are my open github issues", "apps"), ("check the logs on render", "apps"),
+    ("build a website for my shop", "software"), ("render the video again", "companion"), ("set up github actions", "devops")])
+def test_service_requests_reach_the_apps_agent(text, agent):
     assert choose(text).id == agent

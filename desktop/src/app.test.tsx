@@ -12,7 +12,7 @@ import { coreState, mouthNow, sound, useStore } from './store'
 
 const first = useStore.getState()
 const system = { cpu: 5, memory: 50, storage: 40, storage_free: 2e11, stopped: false, running: 0, remote: { running: false }, service: { start_at_login: false }, voice: first.voice }
-const replies: Record<string, any> = { system, settings: { onboarded: true }, 'skills?q=': { total: 0, folders: [], skills: [] }, remote: { running: false, addresses: [] }, voice: { microphones: [], voices: [] }, 'security/audit': { integrity: { ok: true }, entries: [] }, 'computer/permissions': {}, connections: { gmail: null, telegram: {} }, learning: { learned: 0, habits: {} }, brain: { brain: 'local', claude: { signed_in: true, plan: 'pro' } } }
+const replies: Record<string, any> = { system, settings: { onboarded: true }, 'skills?q=': { total: 0, folders: [], skills: [] }, remote: { running: false, addresses: [] }, voice: { microphones: [], voices: [] }, 'security/audit': { integrity: { ok: true }, entries: [] }, 'computer/permissions': {}, connections: { gmail: null, telegram: {}, apps: [] }, learning: { learned: 0, habits: {} }, brain: { brain: 'local', claude: { signed_in: true, plan: 'pro' } } }
 const approval = { id: 'a1', tool: 'trash', level: 5, action: 'Move /x to the Trash', reason: 'clean up', target: '/x', files: ['/x'], commands: [], preview: '', expected: '', origin: 'local' }
 
 beforeEach(() => {
@@ -172,11 +172,23 @@ test('choosing Claude as the brain', async () => {
 })
 
 test('connecting a Telegram bot shows the pairing command', async () => {
-  replies.connections = { gmail: null, telegram: { username: 'my_cat_bot', paired: false } }
+  replies.connections = { gmail: null, telegram: { username: 'my_cat_bot', paired: false }, apps: [] }
   api.mockImplementation(async (path: string, method = 'GET') => (path === 'connections/telegram/code' ? { code: '12345678' } : method === 'GET' ? (replies[path] ?? []) : {}))
   useStore.setState({ page: 'computer' })
   render(<App />)
   await userEvent.click(await screen.findByRole('tab', { name: 'Apps' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Show code' }))
   expect(await screen.findByText('/start 12345678')).toBeTruthy()
+})
+
+test('a service connects through its own page, and the service can open the Apps tab', async () => {
+  const vercel = { id: 'vercel', name: 'Vercel', hint: '', sign_in: 'page', key_page: '', connected: false, waiting: false }
+  replies.connections = { gmail: null, telegram: {}, apps: [vercel] }
+  api.mockImplementation(async (path: string, method = 'GET') => (method === 'GET' ? (replies[path] ?? []) : { text: 'I opened the page' }))
+  render(<App />)
+  await screen.findByText(/CPU 5%/)
+  act(() => useStore.getState().handle({ type: 'show', page: 'computer', tab: 'Apps' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Connect Vercel' }))
+  expect(api).toHaveBeenCalledWith('connections/apps/vercel', 'POST')
+  expect(await screen.findByText('I opened the page')).toBeTruthy()
 })

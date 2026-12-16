@@ -32,6 +32,13 @@ function Place({ id }: { id: string }) {
   const [tab, setTab] = useState(0)
   const go = useStore((s) => s.go)
   const { title, tabs } = PLACES[id]
+  const wanted = useStore((s) => s.openTab)
+  useEffect(() => {
+    const at = tabs.findIndex(([name]) => name === wanted)
+    if (at < 0) return
+    setTab(at)
+    useStore.setState({ openTab: null })
+  }, [wanted, tabs])
   const Page = tabs[tab][1]
   return (
     <section className="drawer absolute inset-y-0 right-0 flex w-full flex-col md:w-[62%]" aria-label={title}>
