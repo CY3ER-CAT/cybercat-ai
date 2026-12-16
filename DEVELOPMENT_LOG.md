@@ -145,3 +145,9 @@ Choices:
 
 - WhatsApp: "me" is the chat marked (You) and needs no approval; an open chat is used as it is. The front app is read from the window list,
   because NSWorkspace goes stale in a program without an event loop.
+
+- The cat can work inside any app: app_look reads its window and app_act uses one control (computer/hands.py, agent-desktop). Sending, deleting,
+  paying and similar buttons are confirmed, judged from the real name of the control. Password, card and code fields are refused.
+- Work in a named app goes to the sysadmin agent without a plan. A sentence that ends on "to", "and", "called" is given a longer pause.
+- Smart Turn v3.2 was tried and left out: it called 36% of unfinished test sentences finished with over 90% confidence.
+- tests/test_behaviour.py holds over 1,200 sentences and controls with what should happen.

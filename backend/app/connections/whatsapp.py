@@ -205,7 +205,7 @@ def _assess(args: WhatsAppArgs, _ctx) -> Assessment:
         raise PermissionError("This works only with the WhatsApp Mac app")
     if contains_secret(args.text):
         raise PermissionError("The message appears to contain a password or key")
-    if args.send and args.text and not is_me(args.chat):  # a note to himself can do no harm
+    if args.send and args.text and not is_me(args.chat):  # a note to Chief's own chat can do no harm
         return Assessment(4, f"Send a WhatsApp message to {args.chat}", "whatsapp", preview=args.text, always_ask=True, expected="The message is sent from your WhatsApp")
     return Assessment(2, f"Open the WhatsApp chat {args.chat}", "whatsapp")
 
@@ -215,14 +215,15 @@ async def _run(args: WhatsAppArgs, _ctx) -> str:
 
 
 _W = r"whats ?app"
+_DONE = r"(?:\W+(?:please|bro|chief|now))*"  # only after the name of the app: anywhere else it could be part of the message
 _START = r"^\W*(?:(?:hey|ok(?:ay)?|please|chief|bro|cyber ?cat|can you|could you|now)\W+)*"
 _PATTERNS = [re.compile(_START + p + r"\W*$", re.IGNORECASE) for p in (
     (rf"(?:open|launch|go to)\s+{_W}\W+(?:(?:and|then)\W+)*(?:open|go to|find|search(?: for)?|select)\W+(?:the\W+|my\W+)?(?:chat|group|contact)?\W*(?:(?:of|with|named|called|for)\W+)?"
     r"(?P<chat>.+?)(?:\W+(?:and|then)\W+(?:and\W+|then\W+)*(?P<verb>type|write|say|send)\W+(?:a message\W+)?(?P<text>.+?))?"),
-    rf"(?P<verb>send|type|write)\s+(?P<text>.+?)\s+(?:to|in)\s+(?P<chat>.+?)\s+(?:on|in|through)\s+{_W}",
+    rf"(?P<verb>send|type|write)\s+(?P<text>.+?)\s+(?:to|in)\s+(?P<chat>.+?)\s+(?:on|in|through)\s+{_W}{_DONE}",
     rf"(?:open|launch|go to)\s+{_W}\W+(?:(?:and|then)\W+)*(?P<verb>send|type|write)\s+(?P<text>.+?)\s+(?:to|in)\s+(?P<chat>.+?)",
     rf"(?P<verb>message|text|tell)\s+(?P<chat>.+?)\s+(?:on|in|through)\s+{_W}\W+(?:that\s+|saying\s+)?(?P<text>.+?)",
-    rf"open\s+(?:the\s+)?(?P<chat>.+?)(?:'s)?\s+chat\s+(?:on|in)\s+{_W}")]
+    rf"open\s+(?:the\s+)?(?P<chat>.+?)(?:'s)?\s+chat\s+(?:on|in)\s+{_W}{_DONE}")]
 
 
 def parse(text: str) -> dict | None:

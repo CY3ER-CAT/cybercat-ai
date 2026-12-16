@@ -318,6 +318,7 @@ class Segmenter:
         self.silence_blocks, self.max_blocks = int(silence * RATE / BLOCK), int(longest * RATE / BLOCK)
         self.levels: deque[float] = deque(maxlen=int(4 * RATE / BLOCK))
         self.blocks, self.before, self.quiet, self.loud = [], [], 0, 0
+        self.patience = 1.0  # raised while the words so far are clearly not a whole sentence
 
     def feed(self, block: np.ndarray, boost: float = 1.0) -> np.ndarray | None:
         level = float(np.sqrt(np.mean(block**2)))
@@ -337,17 +338,17 @@ class Segmenter:
         self.blocks.append(block)
         self.quiet = 0 if speech else self.quiet + 1
         # A longer sentence has longer pauses for thought, so wait more before deciding Chief has finished.
-        enough = self.silence_blocks * (1.6 if len(self.blocks) * BLOCK / RATE > 2.5 else 1)
+        enough = self.silence_blocks * (1.6 if len(self.blocks) * BLOCK / RATE > 2.5 else 1) * self.patience
         if self.quiet < enough and len(self.blocks) < self.max_blocks:
             return None
         audio = np.concatenate(self.blocks)
-        self.blocks, self.loud = [], 0
+        self.blocks, self.loud, self.patience = [], 0, 1.0
         return audio if len(audio) > RATE * 0.5 else None
 
 
     def finish(self) -> np.ndarray:
         audio = np.concatenate(self.blocks)
-        self.blocks, self.before, self.quiet, self.loud = [], [], 0, 0
+        self.blocks, self.before, self.quiet, self.loud, self.patience = [], [], 0, 0, 1.0
         return audio
 
     def begin(self, blocks: list[np.ndarray]) -> None:
@@ -491,9 +492,11 @@ class VoiceEngine:
                 audio = segmenter.feed(block)
                 if audio is None and segmenter.blocks:
                     if segmenter.quiet == 0:
-                        guess = None  # still talking
+                        guess, segmenter.patience = None, 1.0  # still talking
                     elif segmenter.quiet == 10 and len(segmenter.blocks) > 18:
                         guess = asyncio.create_task(asyncio.to_thread(self.recognizer.transcribe, np.concatenate(segmenter.blocks)))
+                    if guess and guess.done() and instant.unfinished(guess.result()[0]):
+                        segmenter.patience = 2.2
                     if not (guess and guess.done() and not holding and self.mode == "conversation" and instant.ready(guess.result()[0])):
                         continue
                     audio = segmenter.finish()

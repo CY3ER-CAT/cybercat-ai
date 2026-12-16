@@ -4,7 +4,7 @@ import re
 
 from sqlalchemy import select
 
-from app.agents.specs import AGENTS, Agent
+from app.agents.specs import AGENTS, INSIDE, Agent
 from app.core.events import bus
 from app.database.models import ToolExecution
 from app.database.session import db
@@ -31,7 +31,7 @@ _FILES = re.compile(r"\b(files?|folders?|workspace|transcript|document|notes)\b|
 
 def needs_plan(text: str, agent: Agent) -> bool:
     words = len(text.split())
-    if agent.id == "communication":
+    if agent.id == "communication" or INSIDE.search(text):
         return False  # a few quick steps with its own tools, and each send is confirmed anyway
     if words >= 7 and _FILES.search(text) and _BIG.search(text):
         return True  # file work needs an agent with file tools, whoever the wording points to
