@@ -300,3 +300,14 @@ class WindowsAutomationAdapter(DesktopAdapter):
 
 adapter: DesktopAdapter = (MacAutomationAdapter() if IS_MAC else WindowsAutomationAdapter() if IS_WINDOWS
                            else DesktopAdapter())
+
+
+def with_access(work, args):
+    """Run work(args), which controls the screen. macOS does not tell a running program that Accessibility was just switched on,
+    but a new process sees it, so without access here the work is done in a new one."""
+    if not IS_MAC or adapter.permissions()["accessibility"]:
+        return work(args)
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+    with ProcessPoolExecutor(1, mp_context=get_context("spawn")) as pool:
+        return pool.submit(work, args).result(55)

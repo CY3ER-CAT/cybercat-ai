@@ -6,7 +6,7 @@ import time
 
 from pydantic import BaseModel, Field
 
-from app.computer.adapters import adapter
+from app.computer.adapters import adapter, with_access
 from app.computer.sites import _END, _START
 from app.core.config import IS_MAC
 from app.security.gateway import Assessment, Context, Tool, gateway
@@ -63,7 +63,7 @@ def _assess(args: PageArgs, _ctx) -> Assessment:
 
 
 async def _run(args: PageArgs, _ctx) -> str:
-    return await asyncio.to_thread(_work, args)
+    return await asyncio.to_thread(with_access, _work, args)
 
 
 async def create_directly(said: str, ctx: Context) -> str | None:

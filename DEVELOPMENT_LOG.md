@@ -140,3 +140,5 @@ Choices:
 - Speech runs on the Apple graphics chip (experimental in CTranslate2, falls back to the processor). Words are worked out during a pause, and
   complete harmless commands (core/instant.py) start at once. Doubtful words are dropped.
 - "Create a new page" uses the Notion app shortcut (connections/notion.py). The 3D scene draws 30 times a second.
+
+- macOS tells a running program nothing when Accessibility is switched on, so with_access (computer/adapters.py) does the work in a new process then.

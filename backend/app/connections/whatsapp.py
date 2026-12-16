@@ -11,7 +11,7 @@ from collections.abc import Iterator
 
 from pydantic import BaseModel, Field
 
-from app.computer.adapters import adapter
+from app.computer.adapters import adapter, with_access
 from app.core.config import IS_MAC
 from app.security.gateway import Assessment, Context, Tool, gateway
 from app.security.secrets import contains_secret
@@ -187,7 +187,7 @@ def _assess(args: WhatsAppArgs, _ctx) -> Assessment:
 
 
 async def _run(args: WhatsAppArgs, _ctx) -> str:
-    return await asyncio.to_thread(_work, args)
+    return await asyncio.to_thread(with_access, _work, args)
 
 
 _W = r"whats ?app"

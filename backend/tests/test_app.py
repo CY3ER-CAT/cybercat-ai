@@ -1418,3 +1418,13 @@ def test_only_complete_harmless_commands_start_during_a_pause(monkeypatch):
 def test_the_chat_can_be_named_after_a_pause():
     from app.connections.whatsapp import parse
     assert parse("And open the chat Ravi and type hi.") == {"chat": "Ravi", "text": "hi", "send": False}
+
+
+def test_work_moves_to_a_new_process_when_access_is_not_seen(monkeypatch):
+    import os
+
+    from app.computer import adapters
+    monkeypatch.setattr(adapters, "IS_MAC", True)
+    for seen in (True, False):
+        monkeypatch.setattr(adapters.adapter, "permissions", lambda seen=seen: {"accessibility": seen}, raising=False)
+        assert (int(adapters.with_access(os.getenv, "PATH") is not None), adapters.with_access(os.getpgid, 0) == os.getpgid(0)) == (1, True)
