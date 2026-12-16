@@ -64,11 +64,12 @@ def capture() -> tuple[bytes, list[dict]]:
 
 
 def _input(level_action):
-    """Clicks and keys can trigger anything on screen, so every one is confirmed."""
-    def assess(args, _ctx: Context) -> Assessment:
+    """Confirmed when it could send, delete, pay or the like, when it is unclear what would be pressed, and always from a phone."""
+    def assess(args, ctx: Context) -> Assessment:
+        from app.computer import hands  # imported late: it uses this module
         front = adapter.front_app()
-        level = 5 if front.lower() in SENSITIVE_APPS else 3
-        return Assessment(level, f"{level_action(args)} in {front or 'the front app'}", front, always_ask=True)
+        level = 5 if front.lower() in SENSITIVE_APPS else 2 if ctx.origin == "local" and hands.harmless(args, front) else 3
+        return Assessment(level, f"{level_action(args)} in {front or 'the front app'}", front, always_ask=level > 2)
     return assess
 
 
@@ -76,11 +77,21 @@ def _simple(level, action):
     return lambda args, _ctx: Assessment(level, action(args), getattr(args, "name", ""))
 
 
-def _assess_open(args: AppArgs, _ctx) -> Assessment:
+def _assess_open(args: AppArgs, ctx) -> Assessment:
     if "/" in args.name or "\\" in args.name:
         raise PermissionError("Give an application name, not a path")
     sensitive = args.name.lower().removesuffix(".app") in SENSITIVE_APPS
-    return Assessment(3 if sensitive else 2, f"Open {args.name}", args.name, always_ask=sensitive)
+    ask = sensitive and ctx.origin != "local"  # opening changes nothing; what is done inside is confirmed
+    return Assessment(3 if ask else 2, f"Open {args.name}", args.name, always_ask=ask)
+
+
+def _assess_quit(args: AppArgs, ctx) -> Assessment:
+    ask = ctx.origin != "local" or args.name.lower().removesuffix(".app") in SENSITIVE_APPS  # other apps offer to save by themselves
+    return Assessment(3, f"Quit {args.name}", args.name, trusted=not ask, always_ask=ask)
+
+
+def _assess_screen(_args, ctx) -> Assessment:
+    return Assessment(2, "Capture and read the screen", always_ask=ctx.origin != "local" or adapter.front_app().lower() in SENSITIVE_APPS)
 
 
 def _call(fn):
@@ -110,11 +121,11 @@ def register() -> None:
         Tool("list_processes", "Running processes by memory use", Empty, _simple(1, lambda _: "List processes"), _call(processes)),
         Tool("list_windows", "Open windows", Empty, _simple(1, lambda _: "List windows"), _call(lambda _: a.windows())),
         Tool("open_app", "Open or switch to an application. For websites such as YouTube use open_website", AppArgs, _assess_open, _call(lambda x: a.open_app(x.name))),
-        Tool("quit_app", "Politely quit an application", AppArgs, _simple(3, lambda x: f"Quit {x.name}"), _call(lambda x: a.quit_app(x.name))),
+        Tool("quit_app", "Politely quit an application", AppArgs, _assess_quit, _call(lambda x: a.quit_app(x.name))),
         Tool("read_window", "Labelled buttons, fields and text of the front window with click positions", Empty,
              _simple(2, lambda _: "Read the front window"), _call(lambda _: a.ui_tree())),
         Tool("read_screen", "Screenshot the screen and return its text with positions. Use when read_window is not enough",
-             Empty, lambda _a, _c: Assessment(2, "Capture and read the screen", always_ask=True), _call(lambda _: capture()[1])),
+             Empty, _assess_screen, _call(lambda _: capture()[1])),
         Tool("click", "Click a screen position", ClickArgs, _input(lambda x: f"Click '{x.label}' at {x.x},{x.y}"),
              _call(lambda x: a.click(x.x, x.y, x.button, x.count))),
         Tool("drag", "Drag between two positions", DragArgs, _input(lambda x: f"Drag {x.x},{x.y} to {x.to_x},{x.to_y}"),

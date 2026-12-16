@@ -69,6 +69,14 @@ function Setup() {
   )
 }
 
+/** With its voice off, the cat's latest answer is shown here instead. */
+function Caption() {
+  const text = useStore((s) => s.stream || s.messages.filter((m) => m.role === 'assistant').at(-1)?.content)
+  const silent = useStore((s) => s.settings.cat_silent)
+  if (!silent || !text) return null
+  return <p aria-label="Answer" aria-live="polite" className="max-h-40 w-full max-w-2xl overflow-y-auto rounded-xl bg-[#04101be6] px-4 py-3 text-center whitespace-pre-wrap text-sky-100">{text.replace(/<\/?face[^>]*>|[*_`#]/g, '')}</p>
+}
+
 /** Only the cat and its places. Conversations live behind Chat. */
 export function Home() {
   const { busy, voice, settings, online, compact, go, stopped, micStarting } = useStore()
@@ -79,7 +87,8 @@ export function Home() {
       {!compact && <nav aria-label="Main" className="hidden min-h-0 flex-1 items-center justify-between px-[3vw] lg:flex"><Cards side="left" entries={LEFT} /><Cards side="right" entries={RIGHT} /></nav>}
       {setup && <div className="px-4 pb-4"><Setup /></div>}
       <nav aria-label="Places" className={`flex flex-wrap justify-center gap-2 px-4 pb-4 ${compact ? '' : 'lg:hidden'}`}>{(compact ? places.slice(0, 1) : places).map(([page, title]) => <button key={page} className="suggest" onClick={() => go(page)}>{title}</button>)}</nav>
-      <div className="pointer-events-auto flex flex-col items-center gap-3 pb-6">
+      <div className="pointer-events-auto flex flex-col items-center gap-3 px-4 pb-6">
+        <Caption />
         {micStarting ? <p className="dim text-sm">Starting microphone...</p>
           : stopped ? <p className="dim text-sm">{voice.mode === 'asleep' ? 'Say "wake up bro" or "awake me bro"' : 'Press Resume to wake me'}</p>
           : busy || voice.speaking ? <button className="suggest" onClick={stopReply}>Stop talking</button>

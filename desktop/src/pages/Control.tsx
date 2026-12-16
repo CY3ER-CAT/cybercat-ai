@@ -19,7 +19,7 @@ export function Voice() {
           {voice.mode === 'off' ? (
             <><Button kind="primary" onClick={() => mode('conversation')}>Start talking</Button><Button onClick={() => mode('wake')}>Wait for "Hey Cyber Cat"</Button></>
           ) : (
-            <><Button onClick={() => attempt(async () => useStore.setState({ voice: await api('voice/mute', 'POST', { muted: !voice.muted }) }))}>{voice.muted ? 'Unmute' : 'Mute'}</Button><Button kind="danger" onClick={() => mode('off')}>Turn microphone off</Button></>
+            <><Button onClick={() => attempt(async () => useStore.setState({ voice: await api('voice/mute', 'POST', { muted: !voice.muted }) }))}>{voice.muted ? 'Unmute microphone' : 'Mute microphone'}</Button><Button kind="danger" onClick={() => mode('off')}>Turn microphone off</Button></>
           )}
         </div>
         <p className="dim mt-3 text-center text-sm">Speech is recognised on this computer. Audio is never saved, and speech without the wake phrase is discarded.</p>

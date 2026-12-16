@@ -234,7 +234,7 @@ def _announce(text: str) -> None:
 async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, pinned: str | None = None,
                agent_id: str | None = None, voice: bool = False, images: list[str] | None = None, on_text=None) -> str:
     """Handle one user turn from any surface: desktop, voice or remote."""
-    from app.core import brain  # imported late: it depends on this module
+    from app.core import brain, quiet  # imported late: it depends on this module
     if conversation_id in active:
         raise ValueError("I'm still working on your last message in this conversation")
     active[conversation_id] = asyncio.current_task()
@@ -264,7 +264,7 @@ async def chat(conversation_id: str, text: str, *, ctx: Context | None = None, p
                     on_text(reply)
                 bus.publish("message", message=add_message(conversation_id, "assistant", reply, agent="companion"))
                 return reply
-        if not images and (reply := await brain.switch_directly(text) or await whatsapp.open_directly(text, ctx) or await notion.create_directly(text, ctx) or await settings.open_directly(text, ctx) or await brain.download_directly(text, _announce if ctx.origin == "local" else None) or await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)
+        if not images and (reply := quiet.switch_directly(text) or await brain.switch_directly(text) or (await brain.usage_directly(text) if ctx.origin == "local" else None) or await whatsapp.open_directly(text, ctx) or await notion.create_directly(text, ctx) or await settings.open_directly(text, ctx) or await brain.download_directly(text, _announce if ctx.origin == "local" else None) or await sites.open_directly(text, ctx) or await apps.open_directly(text, ctx)
                            or await hub.connect_directly(text, ctx) or await everyday.answer_directly(text, ctx)):
             if on_text:
                 on_text(reply)

@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from app.core import faces
+from app.core import faces, quiet
 from app.core.config import IS_MAC, IS_WINDOWS, data_dir
 from app.core.events import bus
 from app.database.session import get_pref
@@ -165,7 +165,7 @@ class Speaker:
     def say(self, text: str, face: str | None = None) -> None:
         text = re.sub(r"```.*?```", " code omitted ", text, flags=re.DOTALL)
         text = re.sub(r"https?://\S+", "link", re.sub(r"[*_`#>|]", "", text)).strip()
-        if text:
+        if text and not quiet.on():
             self.queue.put_nowait((text, face))
             if self._task is None or self._task.done():
                 self._task = asyncio.create_task(self._drain())

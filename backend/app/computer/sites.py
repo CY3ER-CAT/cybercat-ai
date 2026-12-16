@@ -7,6 +7,7 @@ from urllib.parse import quote_plus, urlsplit
 from pydantic import BaseModel, Field
 
 from app.computer.adapters import adapter
+from app.research.web import plain_address
 from app.security.gateway import Assessment, Context, Tool, gateway
 from app.security.secrets import contains_secret
 
@@ -81,7 +82,7 @@ def _assess(args: SiteArgs, ctx: Context) -> Assessment:
         raise PermissionError(f"Unknown browser. Use one of: {', '.join(BROWSERS)}")
     # As with reading pages, an address the model made up could carry private data out, so it is confirmed first.
     known = args.url in ctx.known_urls or args.url.rstrip("/") in {u.rstrip("/") for u in SITES.values()} \
-        or args.url.startswith(tuple(SEARCH.values()))
+        or args.url.startswith(tuple(SEARCH.values())) or (ctx.origin == "local" and plain_address(args.url))
     return Assessment(2, f"Open {args.url}" + (f" in {args.browser.title()}" if args.browser else ""), args.url, always_ask=not known)
 
 

@@ -1,6 +1,7 @@
 """Web search and page reading. Page content is untrusted data."""
 import asyncio
 import ipaddress
+import re
 import socket
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -98,11 +99,19 @@ async def run_search(args: QueryArgs, ctx: Context) -> str:
     return "\n\n".join(f"{r['title']}\n{r['url']}\n{r['snippet']}" for r in results)
 
 
+def plain_address(url: str) -> bool:
+    """An ordinary page address with no room for private data to be hidden in it."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").split(".")
+    return (parts.scheme == "https" and not (parts.query or parts.fragment or parts.username or parts.port) and 2 <= len(host) <= 4 and all(len(h) <= 20 for h in host)
+            and len(parts.path) <= 60 and not re.search(r"%|[\w+=-]{30,}", parts.path))
+
+
 def assess_fetch(args: UrlArgs, ctx: Context) -> Assessment:
     if contains_secret(args.url):
         raise PermissionError("The address appears to contain a credential")
     # A model-invented URL could carry private data out, so only addresses from search or the user are automatic.
-    known = args.url in ctx.known_urls
+    known = args.url in ctx.known_urls or (ctx.origin == "local" and plain_address(args.url))
     return Assessment(2, f"Read web page {args.url}", args.url, always_ask=not known,
                       expected="Sends this exact address to the site and reads the reply")
 

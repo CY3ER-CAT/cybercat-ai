@@ -52,6 +52,7 @@ SETTINGS: dict[str, Any] = {
     "mode": lambda v: v in modes.MODES, "greeting": lambda v: isinstance(v, bool),
     "claude_model": lambda v: v in claude_code.MODELS,
     "observe": lambda v: isinstance(v, bool),
+    "cat_silent": lambda v: isinstance(v, bool),
     "wake_by_voice": lambda v: isinstance(v, bool),
     "skill_folders": lambda v: isinstance(v, list) and len(v) <= 10 and all(isinstance(f, str) and paths.inside_home(f) for f in v),
     "motion": lambda v: v in {"full", "reduced", "low"},
@@ -706,12 +707,14 @@ def settings():
 
 
 @api.patch("/settings")
-def change_settings(body: dict):
+async def change_settings(body: dict):
     for key, value in body.items():
         if key not in SETTINGS or not SETTINGS[key](value):
             raise HTTPException(422, f"Invalid setting: {key}")
     for key, value in body.items():
         set_pref(key, value)
+    if body.get("cat_silent"):
+        engine.speaker.stop()
     audit.record("settings.changed", keys=sorted(body))
     return settings()
 

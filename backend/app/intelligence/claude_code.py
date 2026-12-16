@@ -8,10 +8,12 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 
 from app.core.config import IS_WINDOWS, data_dir
 from app.core.events import bus
+from app.database.session import set_pref
 from app.intelligence.providers import ProviderError
 
 MODELS = ("sonnet", "opus", "haiku")
@@ -142,7 +144,9 @@ class ClaudeCode:
                             yield "text", full[shown:ready]
                             shown = ready
                 elif kind == "rate_limit_event":
-                    window = ((event.get("rate_limit_info") or {}).get("unifiedWindows") or {}).get("five_hour") or {}
+                    windows = (event.get("rate_limit_info") or {}).get("unifiedWindows") or {}
+                    window = windows.get("five_hour") or {}
+                    set_pref("claude_usage", {"at": time.time(), "windows": windows})
                     if "utilization" in window:
                         bus.publish("claude_usage", used=window["utilization"], resets_at=window.get("resetsAt"))
                 elif kind == "result":

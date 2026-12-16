@@ -59,6 +59,15 @@ class MacAutomationAdapter(DesktopAdapter):
         windows = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, Q.kCGNullWindowID)
         return next((str(w.get("kCGWindowOwnerName", "")) for w in windows if w.get("kCGWindowLayer") == 0 and w.get("kCGWindowAlpha", 1) > 0.1), "")
 
+    def name_at(self, x: int, y: int) -> str:
+        """The real name of whatever is at a position, empty if the app does not say."""
+        import ApplicationServices as AS
+        error, element = AS.AXUIElementCopyElementAtPosition(AS.AXUIElementCreateSystemWide(), float(x), float(y), None)
+        if error:
+            return ""
+        names = (AS.AXUIElementCopyAttributeValue(element, a, None) for a in ("AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue"))
+        return next((str(value)[:200] for error, value in names if not error and isinstance(value, str) and value.strip()), "")
+
     def ui_tree(self, limit: int = 200) -> list[dict]:
         """Labelled controls of the front window, read through the accessibility API."""
         import ApplicationServices as AS
@@ -227,6 +236,9 @@ class WindowsAutomationAdapter(DesktopAdapter):
 
     def front_app(self) -> str:
         return self._front().window_text()
+
+    def name_at(self, x: int, y: int) -> str:
+        return ""  # unknown here, so a click is confirmed
 
     def ui_tree(self, limit: int = 200) -> list[dict]:
         out = []

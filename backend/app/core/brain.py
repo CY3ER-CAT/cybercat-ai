@@ -2,6 +2,8 @@
 import json
 import re
 import shutil
+import time
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -144,3 +146,36 @@ def explain(error: str) -> str:
         when = f" It resets {resets[1].strip(' .')}." if resets else ""
         return f"My Claude limit is used up, Chief.{when} Say: switch to local model, and I'll carry on without it."
     return f"I couldn't reach Claude, Chief. {error.removeprefix('Every model failed. ')} You can say: switch to local model."
+
+
+_CLAUDE = re.compile(r"\b(?:claude|clod|cloud)(?:'s)?\b", re.IGNORECASE)
+_LEFT = re.compile(r"\b(?:usage|limits?|quota)\b", re.IGNORECASE)
+_ASKS = re.compile(r"\b(?:how|what|what's|whats|tell|show|check|see|left|remaining|much)\b", re.IGNORECASE)
+_OTHER = re.compile(r"\b(?:why|code|api|storage|explain|write|compare|increase|upgrade|aws|google|azure|switch|when|if|don'?t|better)\b", re.IGNORECASE)
+
+
+def asks_usage(text: str) -> bool:
+    return len(text.split()) <= 18 and all(p.search(text) for p in (_CLAUDE, _LEFT, _ASKS)) and not _OTHER.search(text)
+
+
+async def usage_directly(text: str) -> str | None:
+    """How much of Claude's limits is used, from Claude itself, without opening its app."""
+    if not asks_usage(text):
+        return None
+    known = get_pref("claude_usage") or {}
+    if time.time() - known.get("at", 0) > 120:
+        try:  # the numbers come with any answer, so the smallest question will do
+            async for _ in router.build("claude").stream("haiku", [{"role": "user", "content": "Say ok"}], []):
+                pass
+        except ProviderError as exc:
+            if not LIMIT.search(str(exc)):
+                return f"I couldn't check that, Chief. {exc}"
+        known = get_pref("claude_usage") or {}
+    said = []
+    for key, name in (("five_hour", "5-hour"), ("seven_day", "weekly")):
+        window = (known.get("windows") or {}).get(key) or {}
+        if "utilization" in window:
+            left = max(0, 100 - round(window["utilization"] * 100))
+            reset = datetime.fromtimestamp(window["resetsAt"]).astimezone() if window.get("resetsAt") else None
+            said.append(f"{left}% of your {name} limit left" + (f", and it resets {reset:%A} at {reset:%I:%M %p}".replace(" 0", " ") if reset else ""))
+    return f"You have {'. You have '.join(said)}, Chief." if said else "Claude did not tell me its limits this time, Chief. You can see them in Claude under Settings, then Usage."

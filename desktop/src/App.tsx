@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, Maximize, PictureInPicture2, SquarePen } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Maximize, PictureInPicture2, SquarePen, Volume2, VolumeX } from 'lucide-react'
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { api, listen } from './api'
 import { ApprovalDialog } from './components/ApprovalDialog'
@@ -118,6 +118,10 @@ export function App() {
         <div className="flex items-center gap-2">
           {voice.microphone_active && <span className="flex items-center gap-2 text-sm text-cyan-200"><span className="live-dot" />{!compact && 'Microphone on'}</span>}
           {!compact && <Status />}
+          <button className={`top-button ${settings.cat_silent ? 'text-amber-300' : ''}`} aria-pressed={!!settings.cat_silent} disabled={!online} title={settings.cat_silent ? 'Let the cat speak' : 'Mute the cat. It still listens and answers in text'}
+            onClick={() => attempt(async () => useStore.setState({ settings: await api('settings', 'PATCH', { cat_silent: !settings.cat_silent }) }))}>
+            {settings.cat_silent ? <VolumeX size={18} /> : <Volume2 size={18} />}<span className={compact ? 'sr-only' : ''}>{settings.cat_silent ? 'Cat muted' : 'Mute cat'}</span>
+          </button>
           <button className="top-button" aria-label={compact ? 'Full window' : 'Small window'} title={compact ? 'Full window' : 'Small window'} onClick={() => resize(!compact)}><PictureInPicture2 size={18} /></button>
           {!compact && <button className="top-button" aria-label="Full screen" title="Full screen" onClick={() => attempt(async () => { await toggleFullscreen() })}><Maximize size={18} /></button>}
           <Button className="pointer-events-auto h-10 rounded-[11px]!" kind={stopped ? 'primary' : 'danger'} disabled={!online} title={stopped ? 'Let CY3ER CAT work again' : 'Stop everything now'} onClick={() => attempt(() => api(stopped ? 'system/resume' : 'system/stop', 'POST'))}>{stopped ? 'Resume' : 'STOP'}</Button>

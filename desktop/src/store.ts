@@ -132,6 +132,7 @@ export const useStore = create<State>((set, get) => ({
         break
       }
       case 'brain':
+      case 'settings':
         void state.sync().catch(() => {})
         break
       case 'face':

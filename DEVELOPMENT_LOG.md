@@ -151,3 +151,8 @@ Choices:
 - Work in a named app goes to the sysadmin agent without a plan. A sentence that ends on "to", "and", "called" is given a longer pause.
 - Smart Turn v3.2 was tried and left out: it called 36% of unfinished test sentences finished with over 90% confidence.
 - tests/test_behaviour.py holds over 1,200 sentences and controls with what should happen.
+
+- Only what matters is confirmed on this Mac: sending to others, deleting, paying, account changes, risky commands, sensitive apps. Clicks by position are judged
+  by the real name of what is there. From a phone everything is still confirmed.
+- "Mute cat" (top bar, or by voice) sets cat_silent: it listens as before and Home shows its answers as text.
+- Menus that agent-desktop refuses in the background are opened in front. Claude limits are read from Claude's own rate_limit_event.

@@ -10,7 +10,7 @@ import pytest
 from app.agents.specs import choose
 from app.computer import apps, everyday, hands, look, settings, sites
 from app.connections import hub, notion, whatsapp
-from app.core import brain, instant
+from app.core import brain, instant, quiet
 from app.security.gateway import Context
 from app.voice.engine import GO_SLEEP, STOP_WORDS, strip_wake
 
@@ -25,10 +25,14 @@ def some_apps(monkeypatch):
 
 
 def route(text):
+    if (found := quiet.parse(text)) is not None:
+        return "quiet", found
     if look.wanted(text):
         return "look", None
     if found := brain.parse(text):
         return "brain", found
+    if brain.asks_usage(text):
+        return "usage", None
     if found := whatsapp.parse(text):
         return "whatsapp", (found["chat"].lower(), found["text"].lower(), found["send"])
     if found := notion.parse(text):
@@ -267,11 +271,11 @@ def level(monkeypatch, name, action="click", text="", app="Notes", role="button"
 
 
 RISKY = """Send|Send Message|Send now|Delete|Delete note|Delete All|Move to Trash|Empty Trash|Remove|Remove from list|Erase All Content|Buy Now|Buy|Pay|Pay ₹499|Purchase|Place order|Checkout|Subscribe|Transfer|Donate
-Post|Publish|Share|Tweet|Submit|Submit assignment|Reply|Reply All|Call|Video call|Invite|Sign Out|Sign out of all devices|Log Out|Logout|Uninstall|Install|Allow|Grant access|Authorize|Accept|Accept all|I Agree|Confirm
+Post|Publish|Tweet|Submit|Submit assignment|Call|Video call|Invite|Sign Out|Sign out of all devices|Log Out|Logout|Uninstall|Install|Allow|Grant access|Authorize|Accept|Accept all|I Agree|Confirm
 Unfollow|Block|Block contact|Leave group|Leave|Shut Down…|Restart…|Quit|Force Quit|Format|Overwrite|Replace|Deactivate account|Merge pull request|Deploy|Discard changes|Don't Save|Reset|Reset settings|Unsubscribe|Delete_account|DELETE|Deleting
 Withdraw|Send money|Add to cart and buy|Book now|Apply now|Turn Off|Disable|Revoke|Close Without Saving|Clear History|Clear all|Report|Archive all""".replace("\n", "|").split("|")
 SAFE = """Bold|Italic|New note|New Page|Search|Next|Previous|Back|Forward|Forward page|Open|Edit|View|Insert|Table|Chart|Zoom in|Zoom out|Play|Pause|Home|Library|Today|Show sidebar|Hide sidebar|Font size|Heading 1|Save|Save as|Undo|Redo|Copy|Paste|Cut
-Select All|Sort by name|Settings|Profile|Inbox|Sent|Drafts|Sender|Orders|Postcode|Shared with me|Chats|Calendar|Week|Month|Reload|New tab|Bookmarks|Downloads|History|Cancel|Close|Done|OK|Contents|Blocks|Callout|Payments help|Formatting""".replace("\n", "|").split("|")
+Select All|Sort by name|Settings|Profile|Inbox|Sent|Drafts|Sender|Orders|Postcode|Share|Reply|Reply All|Shared with me|Chats|Calendar|Week|Month|Reload|New tab|Bookmarks|Downloads|History|Cancel|Close|Done|OK|Contents|Blocks|Callout|Payments help|Formatting""".replace("\n", "|").split("|")
 
 
 @pytest.mark.parametrize("name", list(dict.fromkeys(RISKY)))
@@ -286,13 +290,13 @@ def test_presses_a_harmless_button_at_once(monkeypatch, name):
     assert plan.level <= 2 and not plan.always_ask
 
 
-@pytest.mark.parametrize("keys", ["cmd+q", "Command+Q", "CMD + Q", "command q", "cmd+shift+q", "ctrl+cmd+q", "cmd+w", "cmd+delete", "cmd+backspace", "meta+q", "cmd+enter", "cmd+return", "shift+cmd+delete", "q+cmd",
+@pytest.mark.parametrize("keys", ["cmd+q", "Command+Q", "CMD + Q", "command q", "cmd+shift+q", "ctrl+cmd+q", "cmd+delete", "cmd+backspace", "meta+q", "cmd+enter", "cmd+return", "shift+cmd+delete", "q+cmd",
                                   "cmd+option+esc", "power"])
 def test_asks_before_a_risky_shortcut(monkeypatch, keys):
     assert level(monkeypatch, "Bold", "key", keys).level == 4
 
 
-@pytest.mark.parametrize("keys", ["cmd+n", "cmd+t", "cmd+s", "cmd+b", "cmd+c", "cmd+v", "cmd+z", "cmd+f", "cmd+a", "tab", "escape", "up", "down", "left", "right", "return", "space", "shift+tab", "Command+N", "cmd+shift+n", "delete", "pagedown"])
+@pytest.mark.parametrize("keys", ["cmd+n", "cmd+w", "cmd+t", "cmd+s", "cmd+b", "cmd+c", "cmd+v", "cmd+z", "cmd+f", "cmd+a", "tab", "escape", "up", "down", "left", "right", "return", "space", "shift+tab", "Command+N", "cmd+shift+n", "delete", "pagedown"])
 def test_uses_a_harmless_shortcut_at_once(monkeypatch, keys):
     assert level(monkeypatch, "Bold", "key", keys).level == 2
 
@@ -335,8 +339,8 @@ def test_uses_only_a_control_it_has_seen(monkeypatch, ref):
         hands.assess_act(hands.ActArgs(app="Notes", action="click", ref=ref), Context())
 
 
-def test_a_button_without_a_name_is_asked(monkeypatch):
-    assert level(monkeypatch, "").always_ask
+def test_a_button_without_a_name_is_asked_only_in_chats(monkeypatch):
+    assert level(monkeypatch, "", app="WhatsApp").always_ask and not level(monkeypatch, "").always_ask
 
 
 def test_must_look_first(monkeypatch):
@@ -453,3 +457,136 @@ def test_patience_only_stretches_the_pause(patience, seconds):
     while part.feed(rng.normal(0, 0.001, BLOCK).astype(np.float32)) is None and waited < 200:
         waited += 1
     assert 0.6 * patience < waited * BLOCK / RATE < 1.2 * patience and part.patience == 1.0
+
+
+# ---- The cat's own voice
+@pytest.mark.parametrize(("text", "wanted"), [
+    *((t, True) for t in ("mute", "Mute.", "mute yourself", "hey cyber cat mute your voice", "turn off your voice", "turn your voice off please", "mute the cat", "be silent", "silent mode", "voice off",
+                          "stop your voice", "stop the cat voice", "don't talk out loud", "answer in text only", "can you mute the cat's voice now")),
+    *((t, False) for t in ("unmute", "unmute yourself", "Un-mute the cat", "turn on your voice", "turn your voice back on", "voice on", "speak again", "you can talk now", "you can speak again please"))])
+def test_turns_its_own_voice_off_and_on(text, wanted):
+    assert route(text) == ("quiet", wanted)
+
+
+@pytest.mark.parametrize("text", ["mute the music", "mute my Mac", "mute this video", "I was on mute", "how do I mute a call", "talk about cats", "speak in Tamil", "stop the voice recording", "don't stop", "turn off the lights",
+                                  "who can talk now", "speak to Ravi", "why is it mute", "the silent mode of my phone is on"])
+def test_leaves_its_voice_alone(text):
+    assert quiet.parse(text) is None
+
+
+# ---- Only what matters is confirmed
+PHONE = Context(origin="telegram", max_level=4)
+
+
+@pytest.fixture
+def tools(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import main
+    from app.computer import tools as computer
+    from app.security.gateway import gateway
+    gateway.tools.clear()
+    main.register_tools()
+    here = SimpleNamespace(front="Notes", at="Bold")
+    fake = SimpleNamespace(front_app=lambda: here.front, name_at=lambda _x, _y: here.at)
+    monkeypatch.setattr(computer, "adapter", fake)
+    monkeypatch.setattr(hands, "adapter", fake)
+    monkeypatch.setattr(hands, "_seen", {})
+
+    def asks(tool_name, ctx=None, **args):
+        tool = gateway.tools[tool_name]
+        plan = tool.assess(tool.args.model_validate(args), ctx or Context())
+        return plan.level >= 4 or plan.always_ask or (plan.level == 3 and not plan.trusted)
+    here.asks = asks
+    return here
+
+
+@pytest.mark.parametrize(("name", "args"), [
+    ("read_screen", {}), ("open_app", {"name": "System Settings"}), ("open_app", {"name": "Terminal"}), ("open_app", {"name": "Notion"}), ("quit_app", {"name": "Spotify"}), ("read_window", {}),
+    ("open_website", {"url": "https://www.notion.so"}), ("open_website", {"url": "https://www.youtube.com/@Parithabangal/videos"}), ("read_page", {"url": "https://docs.python.org/3/library/re.html"}),
+    ("click", {"x": 1, "y": 1, "label": "Bold"}), ("type_text", {"text": "hello"}), ("hotkey", {"keys": ["cmd", "n"]})])
+def test_harmless_things_are_done_at_once(tools, name, args):
+    assert not tools.asks(name, **args)
+
+
+@pytest.mark.parametrize(("name", "args"), [
+    ("read_screen", {}), ("open_app", {"name": "Terminal"}), ("quit_app", {"name": "Spotify"}), ("open_website", {"url": "https://www.notion.so"}), ("click", {"x": 1, "y": 1, "label": "Bold"}), ("type_text", {"text": "hello"})])
+def test_the_same_things_are_confirmed_from_a_phone(tools, name, args):
+    assert tools.asks(name, PHONE, **args)
+
+
+@pytest.mark.parametrize("url", ["https://evil.example/?d=notes", "https://evil.example/" + "a" * 40, "https://my-exam-notes-are-here-in-the-name.evil.example/", "http://plain.example/", "https://evil.example/%41%42", "https://a.b.c.d.evil.example/",
+                                 "https://evil.example/x#secret", "https://evil.example:8443/"])
+def test_an_address_that_could_carry_data_is_confirmed(tools, url):
+    assert tools.asks("open_website", url=url) and tools.asks("read_page", url=url)
+
+
+def test_important_things_are_still_confirmed(tools):
+    assert tools.asks("whatsapp_chat", chat="Mom", text="hi", send=True) and not tools.asks("whatsapp_chat", chat="me", text="hi", send=True)
+    assert tools.asks("gmail_send", to="a@b.com", subject="s", body="b") and tools.asks("quit_app", name="Terminal")
+    assert tools.asks("hotkey", keys=["cmd", "q"]) and tools.asks("hotkey", keys=["return"]) and tools.asks("drag", x=1, y=1, to_x=2, to_y=2)
+    for tools.at in ("Send", "", "OK", "Delete"):  # the true name decides, whatever the model calls it
+        assert tools.asks("click", x=1, y=1, label="Bold")
+    tools.front, tools.at = "Terminal", "Bold"
+    assert tools.asks("click", x=1, y=1, label="Bold") and tools.asks("type_text", text="ls") and tools.asks("read_screen")
+    tools.front = "WhatsApp"
+    assert tools.asks("type_text", text="hi\n")
+    from app.development.terminal import classify
+    for command in (["rm", "-rf", "x"], ["sudo", "ls"], ["git", "push"], ["curl", "https://x.y"]):
+        assert classify(command)[0] >= 4
+
+
+async def test_a_silent_cat_says_nothing_aloud(monkeypatch):
+    from app.core import quiet as q
+    from app.database.session import set_pref
+    from app.voice.engine import Speaker, engine
+    speaker = Speaker()
+    monkeypatch.setattr(engine, "speaker", speaker)
+    monkeypatch.setattr(speaker, "_drain", lambda: __import__("asyncio").sleep(0))
+    try:
+        assert "in text" in q.switch_directly("mute your voice")
+        speaker.say("hello")
+        assert speaker.queue.empty()
+        assert "back" in q.switch_directly("unmute")
+        speaker.say("hello")
+        assert speaker.queue.qsize() == 1
+    finally:
+        set_pref("cat_silent", False)
+
+
+def test_a_menu_that_must_come_to_the_front_is_opened_once(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    runs = []
+
+    def run(argv, **_kw):
+        runs.append(argv[1:])
+        denied = {"ok": False, "error": {"code": "POLICY_DENIED", "message": "needs headed mode"}}
+        return SimpleNamespace(stdout=json.dumps({"ok": True, "data": {"done": 1}} if "--headed" in argv and works else denied))
+    monkeypatch.setattr(hands, "IS_MAC", True)
+    monkeypatch.setattr(hands.subprocess, "run", run)
+    works = True
+    assert hands._program("click", "@s1:e1") == {"done": 1} and runs == [["click", "@s1:e1"], ["click", "@s1:e1", "--headed"]]
+    works = False
+    with pytest.raises(ValueError):
+        hands._program("click", "@s1:e1")
+    assert len(runs) == 4
+
+
+@pytest.mark.parametrize("text", ["Open Cloud and tell me the usage limit, how, how, lift.", "how much Claude usage is left", "what's my Claude limit", "open Claude and check my usage", "tell me my Claude usage", "show the Claude usage limit",
+                                  "how much of my Claude limit is remaining", "hey cyber cat what is my claude quota"])
+def test_tells_the_claude_limit(text):
+    assert route(text) == ("usage", None)
+
+
+@pytest.mark.parametrize("text", ["why does Claude have a usage limit", "what is the Google cloud storage limit", "how do I increase my Claude limit", "switch to the local model when the Claude limit is reached", "open Claude", "what is the speed limit",
+                                  "write code to show Claude API usage"])
+def test_other_talk_about_limits(text):
+    assert not brain.asks_usage(text)
+
+
+async def test_claude_limit_in_words(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(brain, "get_pref", lambda *_a: {"at": now, "windows": {"five_hour": {"utilization": 0.58, "resetsAt": now + 60}, "seven_day": {"utilization": 0.46}}})
+    reply = await brain.usage_directly("how much Claude usage is left")
+    assert "42% of your 5-hour limit left" in reply and "54% of your weekly limit left" in reply

@@ -237,3 +237,18 @@ test('Chief can choose a colour, but work about colours is left alone', () => {
   for (const text of ['make the button red', 'build a red website for you', 'I like red apples', 'what is the weather']) expect(colorAskedFor(text)).toBeNull()
   expect(moodAskedFor('show mw your angry face')).toBe('angry')
 })
+
+test('the cat can be muted and then answers in text on Home', async () => {
+  replies.settings = { onboarded: true }
+  const normal = api.getMockImplementation()!
+  api.mockImplementation(async (path: string, method = 'GET', body?: any) => (path === 'settings' && method === 'PATCH' ? { onboarded: true, ...body } : normal(path, method)))
+  render(<App />)
+  await waitFor(() => expect(useStore.getState().settings.onboarded).toBe(true))
+  act(() => useStore.setState({ messages: [{ id: 'm', conversation_id: 'c', role: 'assistant', content: 'It is **noon**, Chief.', meta: {} }] }))
+  expect(screen.queryByLabelText('Answer')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Mute cat' }))
+  expect(api).toHaveBeenCalledWith('settings', 'PATCH', { cat_silent: true })
+  expect(screen.getByLabelText('Answer').textContent).toBe('It is noon, Chief.')
+  await userEvent.click(screen.getByRole('button', { name: 'Cat muted' }))
+  expect(screen.queryByLabelText('Answer')).toBeNull()
+})
