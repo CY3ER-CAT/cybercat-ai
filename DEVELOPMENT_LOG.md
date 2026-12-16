@@ -87,3 +87,5 @@ Choices:
   on Home and Chat are gone; the Voice page still has the controls.
 - STOP and closing the window turn the microphone off. "Go to sleep" by voice keeps it on for the wake-up call only.
 - Background starts and service restarts stay asleep.
+- The microphone check compares with recent room noise instead of a fixed multiple, and quiet recordings are made louder before recognition.
+  At 27% input volume the old check missed quiet speech completely.

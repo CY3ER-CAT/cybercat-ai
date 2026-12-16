@@ -387,6 +387,18 @@ def test_segmenter_finds_one_utterance():
     assert len(found) == 1 and 1.4 < len(found[0]) / RATE < 2.8
 
 
+def test_segmenter_hears_a_quiet_voice_in_a_noisy_room_but_not_the_room():
+    rng = np.random.default_rng(0)
+
+    def sound(level, count):
+        return [rng.normal(0, level, 480).astype(np.float32) for _ in range(count)]
+    seg = Segmenter()
+    found = [a for block in sound(0.008, 100) + sound(0.017, 40) + sound(0.008, 60) if (a := seg.feed(block)) is not None]
+    assert len(found) == 1
+    seg = Segmenter()
+    assert not [a for block in sound(0.008, 600) if (a := seg.feed(block)) is not None]
+
+
 def test_mouth_follows_the_audio(tmp_path):
     import wave
 

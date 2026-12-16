@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import wave
+from collections import deque
 from pathlib import Path
 
 import httpx
@@ -88,6 +89,8 @@ class Recognizer:
 
     def transcribe(self, audio: np.ndarray) -> tuple[str, str]:
         self.load()
+        # Bring a quiet microphone up to a normal loudness; never so far that plain noise becomes loud.
+        audio = audio * min(8.0, max(1.0, 0.5 / (float(np.abs(audio).max()) + 1e-6)))
         with self._lock:
             language = get_pref("voice_language", "auto")
             options = {"vad_filter": True, "beam_size": 3, "condition_on_previous_text": False}
@@ -252,18 +255,27 @@ NO_SOUND = ("no sound is reaching me. Open System Settings > Privacy & Security 
 
 
 class Segmenter:
-    """Splits a stream of audio blocks into utterances using an adaptive loudness threshold."""
+    """Splits a stream of audio blocks into utterances by comparing each block with the recent background noise.
+
+    It is deliberately easy to trigger, because a quiet voice must not be missed. The recogniser's own speech detector
+    throws away anything that turns out not to be a voice.
+    """
 
     def __init__(self, silence: float = 0.6, longest: float = 20) -> None:
         self.silence_blocks, self.max_blocks = int(silence * RATE / BLOCK), int(longest * RATE / BLOCK)
-        self.noise, self.blocks, self.before, self.quiet, self.loud = 0.004, [], [], 0, 0
+        self.levels: deque[float] = deque(maxlen=int(4 * RATE / BLOCK))
+        self.blocks, self.before, self.quiet, self.loud = [], [], 0, 0
 
     def feed(self, block: np.ndarray, boost: float = 1.0) -> np.ndarray | None:
         level = float(np.sqrt(np.mean(block**2)))
-        speech = level > max(0.008, self.noise * 3) * boost
+        self.levels.append(level)
+        if len(self.levels) < 10:
+            self.before = [*self.before, block]
+            return None  # a third of a second to learn how noisy the room is
+        # The quieter moments of the last seconds are the room itself, even while someone is talking.
+        noise = float(np.percentile(self.levels, 15))
+        speech = level > max(0.003, noise * 1.8) * boost
         if not self.blocks:
-            if not speech:
-                self.noise = 0.97 * self.noise + 0.03 * level
             self.before = [*self.before[-10:], block]
             self.loud = self.loud + 1 if speech else 0
             if self.loud >= 3:
